@@ -1067,3 +1067,34 @@
   - 人類：GUI46確認後按一次離箱，回報實際停留步驟；不要重複點擊。
   - 製作A：審查PR #5。
 - 狀態：待審
+
+### H-060 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-057、H-059
+- 內容：
+  - 人類回報切回視窗仍不像錄影從背景彈出。前版僅ASFW授權與CDP bring_to_front，未由GUI直接對實際Chrome HWND呼叫SetForegroundWindow；前次修復不足，不能宣稱已驗收成功。
+  - 授權修改source/native_ui.py、最小Windows視窗helper與對應測試、技術文件／雜湊；沿用feature/T-019／PR #5。UI47相容服務46，只換GUI，不重啟服務或操作網站。仍停用電腦操作技能。
+  - 以帳號專用偵錯埠的監聽PID、chrome.exe及原Runtime設定檔路徑核對程序；只接受該PID唯一有標題的Chrome主視窗，不依三帳號相同網站標題猜視窗。背景查找後交回Tk主執行緒還原／啟用，重查PID並核對實際GetForegroundWindow；失敗明示，不宣稱操作完成。不永久置頂、不注入輸入、不改系統設定。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）；後續source/native_ui.py、source/windows_focus.py、source/test_windows_focus.py與必要文件／雜湊
+- 狀態：進行中
+
+### H-061 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-060
+- 內容：
+  - UI47改為直接啟用指定Windows視窗，移除ASFW_ANY。背景worker先用專用埠監聽PID／chrome.exe／Runtime設定檔核對，列舉唯一有標題Chrome主視窗，再完成既有CDP分頁切回；結果交Tk drain主執行緒，重查HWND擁有者，僅minimized時ShowWindow(SW_RESTORE)，SetForegroundWindow後核對GetForegroundWindow。Windows拒絕、程序不符、多候選均提示錯誤，不聲稱成功。不永久置頂、不注入輸入、不修改系統設定。
+  - 人類核准4項離線測試，4/4通過（0.006秒），全部Windows呼叫用替身：唯一帳號視窗、錯誤profile／多視窗拒絕、最小化與一般視窗、HWND擁有者變更／前景拒絕。實機僅唯讀find_account_window，A/B/C取得不同的唯一HWND／PID，沒有呼叫真實activate或恢復電腦操作技能。
+  - py_compile、CRLF-aware diff check通過，來源雜湊由43增45檔（新增helper與測試）。分享包KujiDesk-share-v1.5.47/KujiDesk.exe打包成功，58,659,040 bytes，SHA-256 de21f9e4185855aaa36c9a6be359886c3e677a25a1612f54652dfc40cd10c2af。桌面有「一番賞助手 v1.5.47 視窗置前修正版」捷徑，不提交EXE／Runtime。
+  - 僅替換GUI，程序標題確認1.5.47；認證API前後服務均1.5.46、PID81996，三帳號opened。沒有重啟背景服務、導航網站、離箱或重送排隊。介面47相容服務46，版本不同屬刻意設計。
+  - 工作期間用量主要視窗剩8%，依本人規範補根目錄CODEX_PROGRESS.md；持久約定寫入source/AGENTS.md，暫時狀態不寫入總則。
+  - 未驗證：真實從其他應用後彈出、真實最小化還原、Windows特殊焦點限制及多視窗使用情境。由本人在GUI47按切回驗收；不把替身前景檢查或唯讀定位當成實機置前成功。未執行其餘測試、未合併main。
+- 改動檔案：
+  - source/windows_focus.py、source/test_windows_focus.py（新增）、source/native_ui.py
+  - source/AGENTS.md、source/AI_CONTEXT.md、source/使用說明.md、design/T-019-test-guide.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、CODEX_PROGRESS.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在GUI47用切回視窗測試背景遮擋／最小化兩種情況；若失敗回報新版提示。
+  - 製作A：審查PR #5，不合併main。
+- 狀態：待審

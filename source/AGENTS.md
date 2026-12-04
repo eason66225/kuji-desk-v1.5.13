@@ -1,5 +1,10 @@
 # Kuji 管理程式工作規範
 
+## UI v1.5.47（服務46）：直接啟用帳號Chrome HWND
+- windows_focus.py依專用偵錯埠監聽PID、chrome.exe與Runtime設定檔命令列核對帳號，只接受唯一有標題Chrome_WidgetWin_1；不依網站標題猜帳號。PowerShell讀程序使用UTF-8與8秒上限，永不記錄命令列。
+- native_ui背景查找與既有focus後，交Tk drain主執行緒呼叫activate_account_window；重查HWND擁有者、僅最小化時ShowWindow(SW_RESTORE)、SetForegroundWindow並核對GetForegroundWindow。移除ASFW_ANY，不永久置頂或注入輸入。
+- 新回歸python -m unittest test_windows_focus -v，須本人同意；本輪4項核准通過。只換GUI，不重啟服務／隊伍。
+
 ## v1.5.46 輪到彈窗優先
 - ready訊號優先於lbExitQueue的DOM可見性；輪到彈窗可遮住仍有尺寸的舊退出按鈕，不得因is_visible=true走舊退出。確認輪到提示後wait_for購入入口可見再點，不因入口尚未渲染而跳頁或重送。
 - 對應test_turn_modal_takes_priority_over_obscured_queue_exit；測試及重啟仍須本輪本人同意。

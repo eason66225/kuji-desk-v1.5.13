@@ -1,6 +1,5 @@
 """Native Windows/Tk UI. Queue automation stays in the authenticated local service."""
 from concurrent.futures import ThreadPoolExecutor
-import ctypes
 import json
 import os
 from pathlib import Path
@@ -16,9 +15,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, urlencode, urlparse
 from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
+from windows_focus import find_account_window, activate_account_window
 
 VERSION='1.5.46'
-UI_VERSION='1.5.46'
+UI_VERSION='1.5.47'
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
 RED='#e05252'; GREEN='#38a169'
 # T-007: 綠／紅底按鈕的文字色。白字對比僅 3.25:1／3.82:1，低於 WCAG AA 4.5:1；
@@ -509,6 +509,9 @@ class NativeUI:
             try:
                 result=future.result()
                 if key=='poll':self.render(result)
+                elif isinstance(result,dict) and result.get('focusWindow'):
+                    activate_account_window(result['focusWindow'])
+                    self.notice.set('已切回帳號 '+key+' 的 Chrome 視窗。')
                 elif isinstance(result,dict) and result.get('inventoryError'):
                     message=f'帳號 {result["id"]} 籤數更新未成功：{result["inventoryError"]}（保留上次資料）'
                     self.notice.set(message)
@@ -647,6 +650,13 @@ class NativeUI:
 
 
     def act(self,ident,action):
+        if action == 'focus' and os.name == 'nt':
+            def focus_account():
+                window = find_account_window(self.runtime, ident)
+                self.client.call('action', {'id':ident, 'action':'focus'}, timeout=10)
+                return {'focusWindow':window}
+            self.submit(ident, focus_account)
+            return
         if action == 'open' and not self.accounts.get(ident, {}).get('opened'):
             try:
                 config = self.config()
@@ -694,9 +704,6 @@ class NativeUI:
                 return
             config = {}
         data = {**config, 'id':ident, 'action':action, 'confirmed':True}
-        if action == 'focus' and os.name == 'nt':
-            # The foreground GUI lends activation permission to Chrome for this click.
-            ctypes.windll.user32.AllowSetForegroundWindow(ctypes.c_uint32(0xffffffff))
         def send_action():
             if action == 'open':
                 self.client.ensure_server(login_only=True)
