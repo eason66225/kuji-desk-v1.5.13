@@ -114,7 +114,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
         async def enter(**kwargs):
             page.url = ORIGIN+ORDER_PATH
         purchase = Mock(count=AsyncMock(return_value=1), is_visible=AsyncMock(return_value=True),
-            click=AsyncMock(side_effect=enter))
+            click=AsyncMock(side_effect=enter), wait_for=AsyncMock())
         async def cancel(**kwargs):
             page.url = ORIGIN+LIST_PATH+'?pid=sample'
         yes = Mock(click=AsyncMock(side_effect=cancel))
@@ -201,6 +201,20 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
             await self.account.leave_and_requeue()
         yes.click.assert_not_awaited()
         self.account.start.assert_not_awaited()
+
+    async def test_turn_modal_takes_priority_over_obscured_queue_exit(self):
+        _, _, yes, purchase, acknowledge = self.prepare_purchase_cancel('alert')
+        exit_button = self.account.page.locator('[id$="_lbExitQueue"]')
+        exit_button.count.side_effect = [1, 0]  # The returned list no longer has an exit.
+        exit_button.is_visible.return_value = True
+        exit_button.click = AsyncMock(side_effect=AssertionError('Obscured exit must not be clicked'))
+        with patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+            await self.account.leave_and_requeue()
+        exit_button.click.assert_not_awaited()
+        acknowledge.click.assert_awaited_once()
+        purchase.wait_for.assert_awaited_once_with(state='visible', timeout=8000)
+        yes.click.assert_awaited_once()
+        self.account.start.assert_awaited_once()
 
     async def test_focus_restores_only_minimized_window_and_detaches(self):
         account = self.account

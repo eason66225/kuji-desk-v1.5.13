@@ -17,8 +17,8 @@ from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, urlencode, urlparse
 from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
 
-VERSION='1.5.44'
-UI_VERSION='1.5.45'
+VERSION='1.5.46'
+UI_VERSION='1.5.46'
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
 RED='#e05252'; GREEN='#38a169'
 # T-007: 綠／紅底按鈕的文字色。白字對比僅 3.25:1／3.82:1，低於 WCAG AA 4.5:1；

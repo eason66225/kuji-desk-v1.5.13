@@ -1,5 +1,9 @@
 # Kuji 管理程式工作規範
 
+## v1.5.46 輪到彈窗優先
+- ready訊號優先於lbExitQueue的DOM可見性；輪到彈窗可遮住仍有尺寸的舊退出按鈕，不得因is_visible=true走舊退出。確認輪到提示後wait_for購入入口可見再點，不因入口尚未渲染而跳頁或重送。
+- 對應test_turn_modal_takes_priority_over_obscured_queue_exit；測試及重啟仍須本輪本人同意。
+
 ## UI v1.5.45（服務1.5.44）：背景Chrome置前
 - 本人按focus時，在Tk主執行緒送背景請求前呼叫Windows AllowSetForegroundWindow(ASFW_ANY)，讓CDP帶前Chrome有當次前景權限；不設永久置頂、不注入按鍵、不改系統前景鎖設定。Windows在後續使用者輸入時收回此暫時授權。
 - 只換GUI即可搭配服務44的最小化還原與免等帳號鎖；實機置前仍由本人驗收。

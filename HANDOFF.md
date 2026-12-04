@@ -1035,3 +1035,35 @@
   - 人類：使用已開GUI45驗收離箱及切回視窗；避免再用舊版捷徑重啟服務。
   - 製作A：審查feature/T-019的PR #5；未合併main。
 - 狀態：待審
+
+### H-058 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-057
+- 內容：
+  - 人類回報C離箱失敗。認證API確認服務44，C事件顯示點lbExitQueue時逾時8000ms；這次確為新版失敗，不再歸因舊版。
+  - 以唯讀CDP核對C：customAlert可見且為輪到提示；lbExitQueue雖有DOM尺寸，其中心被DIALOG.c-modal--cancel.is-active遮住。購入入口在確認提示前尚不存在。沒有點擊或重送任何網站操作，也未恢復電腦操作技能。
+  - 根因：44的cancel_purchase條件包含not has_exit，但is_visible不代表未被彈窗遮擋，錯走舊退出分支。前輪模擬alert fixture假設exit不存在，漏掉實站同時存在的情況。
+  - 依原修復授權修改source/manager.py與相關版本／測試／文件；46改為ready優先於舊exit，並在確認輪到提示後等待購入入口出現。新增1項遮擋回歸，擬加前輪6項共7項，待本人同意才執行。不延用上輪已消耗重啟同意，先完成建置供審查。
+- 改動檔案：
+  - source/manager.py、source/native_ui.py、source/test_requeue_background.py、HANDOFF.md；必要技術文件／來源雜湊同步
+- 狀態：進行中
+
+### H-059 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-058
+- 內容：
+  - 修正ready訊號優先於仍有DOM尺寸但被輪到彈窗遮住的lbExitQueue；確認輪到提示後等待購入入口可見。保留既有商品核對、取消確認與同商品列表檢查，不用force click、不直接跳列表、不重送未知結果。
+  - 人類明確同意7項離線測試，最終7/7通過（0.260秒）。首次新增測試fixture未在模擬返回列表時移除退出連結，觸發原有列表保護；已修fixture為初始存在、返回消失，未放寬正式驗證。前輪mock缺少「輪到提示與舊退出並存」才漏掉實站分支，此次有明確回歸覆蓋。
+  - 語法及CRLF-aware diff check通過，43份來源雜湊更新。v1.5.46分享包建置成功，58,655,128 bytes；SHA-256 492d0df5530f4fe1d9c02f870b5703a1c068b008fc0a038209844a4434b3925e。桌面已建立「一番賞助手 v1.5.46 輪到離箱修正版」捷徑，EXE與Runtime不提交。
+  - 人類於問題卡明確允許本輪重啟並接回原視窗。已正常shutdown服務44，確認18766釋放後啟動46；A/B/C open均opened=true，主視窗程序標題46，認證API版本46。
+  - 重啟前A waiting、B ready、C submitting；重啟後查核A waiting、B ready、C uncertain，三帳號requeuePending=false。保留Chrome、原頁與登入，不重送離箱或排隊。C uncertain仍由本人查看與驗收，不能把接回原窗視為取消成功。
+  - 未驗證：真實輪到確認／購入入口／取消／列表監看完整接續。未執行其他回歸、未恢復電腦操作技能、未合併main。
+- 改動檔案：
+  - source/manager.py、source/native_ui.py、source/test_requeue_background.py
+  - source/AGENTS.md、source/AI_CONTEXT.md、design/T-019-test-guide.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：GUI46確認後按一次離箱，回報實際停留步驟；不要重複點擊。
+  - 製作A：審查PR #5。
+- 狀態：待審

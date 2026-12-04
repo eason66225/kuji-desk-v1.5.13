@@ -51,7 +51,7 @@ from plain_chrome import connect_account_chrome
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.44'
+VERSION = '1.5.46'
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -1332,6 +1332,7 @@ class Account:
             if self.page.url != before:
                 raise ValueError('輪到確認後頁面已變更，請重新查看。')
             purchase = self.page.locator('[id$="_lbMoveToCartFlow"]')
+            await purchase.wait_for(state='visible', timeout=8000)
             if await purchase.count() != 1 or not await purchase.is_visible():
                 raise ValueError('未找到唯一的輪到後購入入口，未繼續。')
             if self.page.url != before:
@@ -1412,7 +1413,8 @@ class Account:
         has_exit = await exit_button.count() == 1 and await exit_button.is_visible()
         self.event('正在確認目前箱頁與網站退出入口')
         signal = await asyncio.wait_for(self.read_detail(), timeout=15)
-        cancel_purchase = current.path == ORDER_PATH or (current.path == DETAIL_PATH and not has_exit and signal.get('ready'))
+        # The old queue exit can remain visible behind the turn modal.
+        cancel_purchase = current.path == ORDER_PATH or (current.path == DETAIL_PATH and signal.get('ready'))
         if not has_exit and not cancel_purchase and signal.get('ahead') is not None:
             raise ValueError('網站仍顯示隊伍但退出入口尚未出現，請重新查看或重啟此帳號。')
         await self.cancel_observer()

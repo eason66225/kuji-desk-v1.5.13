@@ -1,5 +1,9 @@
 # Kuji Desk AI 接手摘要
 
+## 2026-12-04 v1.5.46：C離箱遮擋
+- 服務44的實站失敗：輪到提示蓋住舊lbExitQueue，後者is_visible仍為true，cancel_purchase因not has_exit被排除，點底下退出8秒逾時。C唯讀DOM已確認，前輪mock未涵蓋兩者並存。
+- 46改ready優先並等待提示確認後購入入口出現。新增遮擋回歸與前輪6項最終7/7通過（0.260秒）。本人已同意本輪重啟；GUI／服務46已套用並接回三帳號，C實站離箱仍待本人驗收，見根目錄HANDOFF H-059。
+
 ## 2026-12-04 UI v1.5.45（服務1.5.44）：切回視窗應從背景彈出
 - 人類補充要從其他應用後面將Chrome帶到前方，不只還原最小化。GUI的focus點擊補Windows AllowSetForegroundWindow暫時授權，再送既有focus API。只需換GUI，不再次重啟服務。
 - 服務44已依本輪同意重啟並接回A/B/C；GUI45已切換、服務44已接回A/B/C，最終紀錄見根目錄HANDOFF H-057。無電腦操作技能或真實focus測試，實機驗收待本人。
