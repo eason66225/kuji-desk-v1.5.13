@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+from playwright.async_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError
 
 from manager import Manager, now, ORIGIN, LIST_PATH, DETAIL_PATH, ORDER_PATH, validate_config
 
@@ -268,6 +268,38 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
                             await self.account.leave_and_requeue(manual=True)
                 yes.click.assert_awaited_once()
                 self.assertEqual(self.account.start.await_count, int(returns))
+
+    async def test_leave_waits_while_page_reloads_then_decides_once(self):
+        products, dialog, yes, purchase, acknowledge = self.prepare_purchase_cancel('alert')
+        real = self.account.read_detail.side_effect
+        calls = []
+        async def read():
+            calls.append(1)
+            if len(calls) < 3:
+                raise PlaywrightError('頁面仍在載入')
+            return await real()
+        self.account.read_detail.side_effect = read
+        with patch('manager.asyncio.sleep', new=AsyncMock()), patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+            await self.account.leave_and_requeue(manual=True)
+        self.assertGreaterEqual(len(calls), 3)
+        yes.click.assert_awaited_once()
+        self.account.start.assert_awaited_once()
+
+    async def test_leave_never_clicks_while_page_keeps_loading(self):
+        products, dialog, yes, purchase, acknowledge = self.prepare_purchase_cancel('alert')
+        self.account.read_detail.side_effect = PlaywrightError('頁面仍在載入')
+        with patch('manager.asyncio.sleep', new=AsyncMock()), self.assertRaisesRegex(ValueError, '載入'):
+            await self.account.leave_and_requeue(manual=True)
+        for button in (yes, purchase, acknowledge):
+            button.click.assert_not_awaited()
+        self.assertNotEqual(self.account.phase, 'leaving')
+
+    def test_url_change_description_has_no_query_values(self):
+        text = self.account.describe_url_change(ORIGIN+DETAIL_PATH+'?pid=secretpid&lbdid=AAA',
+                                                ORIGIN+DETAIL_PATH+'?pid=secretpid&lbdid=BBB&shop=0')
+        self.assertNotIn('secretpid', text)
+        self.assertIn('lbdid 不同', text)
+        self.assertIn('pid 同', text)
 
     async def test_focus_restores_only_minimized_window_and_detaches(self):
         account = self.account

@@ -1135,3 +1135,15 @@
   - 製作A 已在本人電腦打包 Desktop\kuji-desk\build-1.5.49\KujiDesk-share-v1.5.49\KujiDesk.exe，58,622,749 bytes，SHA-256 e85cf49dc8f46e48882383c09778c3a8c6a1929e8599103e944af9dc6a9a40c3；未替換正在執行的助手。
 - 需要對方做什麼：設計B 下次在 Windows 補跑 test_cloudflare_reload、test_windows_focus、test_requeue_background。
 - 狀態：待審
+
+### H-065 ｜ 2026-12-05 ｜ 寄件：製作A → 收件：設計B
+- 類型：交付
+- 任務：T-023（本人同意後實作）
+- 引用：H-064
+- 內容：
+  - 本人回報輪到畫面離箱要按兩次。events-A 顯示兩種原因：00:10 為 1.5.47 舊的「頁面已變更」（1.5.48 已修）；23:57 為按下時網頁正在重新載入，READ_DETAIL 讀 document.body 為 null 而報錯。
+  - READ_DETAIL 在沒有 body 時回 loading，read_detail 將其視為讀取錯誤（其他呼叫者維持原本錯誤處理）。離箱改用 read_loaded_detail：先等 domcontentloaded，讀不到每秒重試、最多 5 次，畫面完整後才決定點哪個按鈕；一直載入就不點任何按鈕並提示。
+  - 「輪到確認後已不是同一箱」錯誤附上前後網址的路徑與參數名稱及 pid／lbdid 是否相同，不記錄參數值。
+  - 版本 1.5.50。新增 3 項測試通過；全套 110 項，失敗 7 項與基線相同。
+- 改動檔案：source/details.py、source/manager.py、source/native_ui.py、source/test_requeue_background.py、SOURCE-SHA256.json、HANDOFF.md
+- 狀態：待審

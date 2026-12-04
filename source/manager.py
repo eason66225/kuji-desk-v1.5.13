@@ -51,7 +51,7 @@ from plain_chrome import connect_account_chrome
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.49'
+VERSION = '1.5.50'
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -1220,6 +1220,9 @@ class Account:
 
     async def read_detail(self):
         signal = await self.page.evaluate(READ_DETAIL)
+        if signal.get('loading'):
+            # Same outcome as the old script error, so every caller keeps its error path.
+            raise PlaywrightError('頁面仍在載入')
         self.check_cloudflare(signal.get('text', ''))
         info = parse_detail_text(signal.get('text', ''))
         self.exit_available = bool(signal.get('exitVisible'))
@@ -1373,6 +1376,25 @@ class Account:
         return (a.path == b.path == DETAIL_PATH and b.scheme == 'https' and b.netloc == 'on-line.1kuji.com'
                 and qa.get('pid') == qb.get('pid') and qa.get('lbdid') == qb.get('lbdid'))
 
+    @staticmethod
+    def describe_url_change(first, second):
+        # Diagnostic only: path and parameter names, never full query values.
+        a, b = urlparse(first), urlparse(second)
+        qa, qb = parse_qs(a.query), parse_qs(b.query)
+        same = lambda key: '同' if qa.get(key) == qb.get(key) else '不同'
+        return (f'前 {a.path}?{",".join(sorted(qa))}；後 {b.netloc}{b.path}?{",".join(sorted(qb))}；'
+                f'pid {same("pid")}、lbdid {same("lbdid")}')
+
+    async def read_loaded_detail(self, attempts=5):
+        """Read the page only once it has content; a reload in progress is retried."""
+        for attempt in range(attempts):
+            try:
+                await self.page.wait_for_load_state('domcontentloaded', timeout=5000)
+                return await self.read_detail()
+            except (PlaywrightError, PlaywrightTimeoutError):
+                await asyncio.sleep(1)
+        raise ValueError('網頁一直在載入，未點任何按鈕；請等畫面出現後再按一次。')
+
     async def wait_returned_list(self, config):
         # After the single confirmation click the site sometimes needs well over 15 s to
         # return (observed 13–18 s). Wait longer; on timeout never click again: the caller
@@ -1419,7 +1441,7 @@ class Account:
             # The site may reload or adjust the URL after the turn notice; accept it only
             # while it is still the same product's same box.
             if not self.same_box_detail(before, self.page.url):
-                raise ValueError('輪到確認後已不是同一箱，請重新查看。')
+                raise ValueError('輪到確認後已不是同一箱，請重新查看。（'+self.describe_url_change(before, self.page.url)+'）')
             before = self.page.url
             purchase = self.page.locator('[id$="_lbMoveToCartFlow"]')
             await purchase.wait_for(state='visible', timeout=8000)
@@ -1497,10 +1519,14 @@ class Account:
         data['url'] = ORIGIN+LIST_PATH+'?'+urlencode({'pid':pid,'pno':1})
         config = validate_config(data)
         # Explicit recovery follows the actual page, not a stale recorded box ID.
+        self.event('正在確認目前箱頁與網站退出入口')
+        # Decide only from a fully loaded page: right after the turn notice the site reloads.
+        signal = await asyncio.wait_for(self.read_loaded_detail(), timeout=30)
+        current = urlparse(self.page.url)
+        if current.scheme != 'https' or current.netloc != 'on-line.1kuji.com' or current.path not in {LIST_PATH,DETAIL_PATH,ORDER_PATH}:
+            raise ValueError('請在目前視窗開啟選箱或箱子詳情頁；也可重啟此帳號視窗。')
         exit_button = self.page.locator('[id$="_lbExitQueue"]')
         has_exit = await exit_button.count() == 1 and await exit_button.is_visible()
-        self.event('正在確認目前箱頁與網站退出入口')
-        signal = await asyncio.wait_for(self.read_detail(), timeout=15)
         # The old queue exit can remain visible behind the turn modal.
         cancel_purchase = current.path == ORDER_PATH or (current.path == DETAIL_PATH and signal.get('ready'))
         if cancel_purchase and not manual:
