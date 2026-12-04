@@ -1,5 +1,10 @@
 # Kuji 管理程式工作規範
 
+## v1.5.43 排隊監看不得持有提交鎖
+- enter_queue僅處理單次提交與短暫同步，之後將observe_queue交給Account.task背景執行並返回；付款逾時重排的soldout_task不得持鎖等待整段隊伍。hunt與付款逾時兩個呼叫端共用此約定。
+- state觸發自動修復須避開soldout_task與requeue_task；_auto_heal_uncertain在帳號lock內重查phase與恢復任務，避免輪詢啟動另一條監看／離箱流程。
+- 對應回歸：python -m unittest test_requeue_background.BackgroundRequeueTests.test_queue_observer_does_not_keep_submission_lock test_requeue_background.BackgroundRequeueTests.test_status_poll_does_not_heal_during_automatic_recovery -v；本輪人類已同意這兩項測試與一次重啟，非永久測試／重啟授權。
+
 ## UI v1.5.42（相容服務1.5.40）
 - 網址只在開始監看時自動取該帳號最新狀態，不在主視窗顯示。設定區左側放三個既有勾選項；帳號卡單一按鈕列跨兩欄，不新增填空功能。純排版調整不新增／執行測試，只做py_compile與打包；只換GUI，不重啟服務。
 

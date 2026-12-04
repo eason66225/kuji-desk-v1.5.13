@@ -914,3 +914,48 @@
   - 人類：目視確認設定區與按鈕排列。
   - 製作A：審查PR #5，未合併main。
 - 狀態：待審
+
+### H-050 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-049、H-043
+- 內容：
+  - 人類要求查明並修復帳號B再次離箱失效，並明確要求HANDOFF留紀錄。授權修改source/manager.py、對應版本與測試、必要文件／雜湊；不重送真實離箱，不延用之前單次重啟授權。
+  - 本機B紀錄顯示付款逾時後重新排入原箱，接著手動requeue只留下「已受理」，沒有「開始背景離箱流程」。認證API確認服務1.5.40、B waiting且requeuePending=true，A/C仍watching。
+  - 根因：resume_after_payment_timeout持有帳號lock呼叫enter_queue，後者await長期observe_queue，導致付款逾時任務持鎖整段排隊。手動離箱等待同一把鎖，無法開始。先前只改背景受理未修到這個持鎖根因。
+  - 另查明狀態輪詢的自動修復會在付款逾時恢復期間插入返回列表／重新監看，準備在售完／付款逾時恢復任務存活時抑制自動修復。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：進行中
+
+### H-051 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-050
+- 內容：
+  - 人類於本輪問題卡明確同意執行兩項離線測試，並允許打包後重啟背景服務、接回原視窗；保留Chrome與登入，不替本人送出離箱或重排。
+  - enter_queue提交完成後改為將observe_queue交給Account.task並返回，共用呼叫端hunt／付款逾時恢復均不再等待整段監看。自動修復以lock序列化並在取得鎖後重查自動恢復／手動離箱是否仍在執行。
+  - 本輪核准的兩項測試最終2/2通過（0.035秒）：test_queue_observer_does_not_keep_submission_lock、test_status_poll_does_not_heal_during_automatic_recovery。第一輪前項測試因替身沒有模擬隊伍觀察將phase改waiting而報錯，已補齊替身，不修改原驗證目的；第二輪兩項均通過。未擴跑其他測試。
+  - 語法檢查通過，v1.5.43正在打包。待成功後依本輪授權切換服務，不重複執行舊的pending離箱請求。
+- 改動檔案：
+  - source/manager.py、source/native_ui.py、source/test_requeue_background.py、source/AGENTS.md、source/AI_CONTEXT.md、CHANGELOG.md、HANDOFF.md
+- 狀態：進行中
+
+### H-052 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-050、H-051
+- 內容：
+  - 已修根因：enter_queue不再await整段observe_queue，而是將其指定為Account.task背景執行後返回，因此付款逾時恢復可以釋放帳號lock。手動離箱不再等待整段新隊伍。自動修復在lock內重查狀態，避開自動恢復與手動離箱。
+  - 人類核准的兩項離線回歸最終2/2通過；語法與CRLF-aware diff check通過，43份來源雜湊更新。沒有執行其餘未核准測試，也未把離線結果說成實站離箱成功。
+  - v1.5.43 EXE打包成功，58,653,147 bytes；SHA-256 7cdd67999392eb59b5b5a12e10ac422d595edc6c570945c4a3e60e650ab13b3d。產物在KujiDesk-share-v1.5.43，桌面有「一番賞助手 v1.5.43 離箱鎖修正版」捷徑；不提交EXE或私人Runtime。
+  - 依本輪人類明確授權，以認證shutdown正常停止1.5.40，確認舊監聽釋放後啟動1.5.43服務與GUI。重啟前A ready、B waiting且requeuePending=true、C waiting。Chrome與設定檔保留，不自動重送舊pending請求。
+  - 三個open均回opened=true；認證API確認服務1.5.43，GUI標題1.5.43。查核時A ready、B waiting、C uncertain，三帳號requeuePending均false。B已接回原隊伍，不再留著舊的待執行離箱任務。
+  - 未驗證：B下一次實際網站離箱／確認、下一次自然付款逾時的完整流程。原待執行離箱未重新送出；由本人在新版確認後按一次。C uncertain仍須本人核對網站狀態，未擅自替其離箱或付款。
+- 改動檔案：
+  - source/manager.py、source/native_ui.py、source/test_requeue_background.py、source/AGENTS.md、source/AI_CONTEXT.md
+  - design/T-019-test-guide.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：先確認A已輪到與C網站狀態；B可於新版確認後測試單次離箱。
+  - 製作A：審查PR #5；未合併main。
+- 狀態：待審

@@ -51,7 +51,7 @@ from plain_chrome import connect_account_chrome
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.40'
+VERSION = '1.5.43'
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -253,7 +253,7 @@ class Account:
                     'phaseLabel':'僅供登入' if opened else LABELS[phase], 'opened':opened,
                     'note':self.note if opened and self.phase == 'idle' else '背景服務已關閉，可手動登入獨立視窗。',
                     'events':self.events[-500:]}
-        if opened and not self.cloudflare_paused and not (self.requeue_task and not self.requeue_task.done()) and self.phase == 'uncertain' and (not self.task or self.task.done()) and not getattr(self, '_healing', False):
+        if opened and not self.cloudflare_paused and not (self.requeue_task and not self.requeue_task.done()) and not (self.soldout_task and not self.soldout_task.done()) and self.phase == 'uncertain' and (not self.task or self.task.done()) and not getattr(self, '_healing', False):
             self._healing = True
             asyncio.create_task(self._auto_heal_uncertain())
         if (opened and self.phase=='idle' and self.entry_pending and not self.lock.locked()
@@ -1020,7 +1020,8 @@ class Account:
             await self.sync_cookies()
         except Exception:
             pass
-        await self.observe_queue()
+        self.task = asyncio.create_task(self.observe_queue())
+        self.event('排隊已單次提交，已交由背景監看並釋放提交流程')
 
     async def _api_poll_loop(self):
         """Read queue JSON every 10 s and inventory HTML every 180 s through the logged-in page."""
@@ -1265,7 +1266,12 @@ class Account:
 
     async def _auto_heal_uncertain(self):
         try:
-            await self.inspect_current()
+            async with self.lock:
+                if (self.phase != 'uncertain'
+                        or (self.soldout_task and not self.soldout_task.done())
+                        or (self.requeue_task and not self.requeue_task.done())):
+                    return
+                await self.inspect_current()
         except Exception:
             pass
         finally:
