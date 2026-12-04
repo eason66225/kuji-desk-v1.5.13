@@ -972,3 +972,66 @@
 - 改動檔案：
   - HANDOFF.md（本紀錄；歷史紀錄保留，以此更正）
 - 狀態：待審
+
+### H-054 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：更正
+- 任務：T-019
+- 引用：H-043、H-053
+- 內容：
+  - 人類更正此次分析對象為帳號C，隨後要求暫停；目前不恢復電腦操作。
+  - 人類提供三張流程截圖並說明：輪到時顯示「あなたの番です」對話框，按「確認」後留在可進入購買的箱子詳情畫面；再按「くじを引く（購入画面へ）」進入訂單內容確認頁，該頁可按「購入キャンセル」返回選箱列表。
+  - 第三圖顯示仍在步驟1「ご注文内容確認」，旁有「くじ券選択に進む」。進入此頁不代表已選籤或付款；不得將此描述為付款已發生。
+  - 此資訊揭示輪到後有經購買入口抵達取消按鈕的退出路徑。後續修正須核對實際頁面、按鈕與取消確認行為；不能直接假定詳情頁沒有退出按鈕就只能等逾時，也不能把直接跳列表視為成功離箱。
+  - 本筆只記錄人類說明及截圖可見資訊，不含第三圖私人聯絡資料。未操作網站、修改程式、測試或重啟；尚未實站驗證取消後的釋放與監看續接。
+- 改動檔案：
+  - HANDOFF.md（追加本紀錄）
+- 狀態：待審
+
+### H-055 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-054
+- 內容：
+  - 人類明確要求實作輪到後可離開目前箱並監看的修改，並授權查看帳號A的訂單確認頁；本輪恢復分析與實作。授權修改 source/manager.py、native_ui.py、對應測試、source/AGENTS.md、source/AI_CONTEXT.md、操作文件及SOURCE-SHA256.json；沿用feature/T-019與PR #5，不合併main。
+  - 唯讀確認A位於/Form/Order/CartAndShipping.aspx。取消入口#showDialog開啟#cancelDialog，對話框有購入キャンセル確認／購入キャンセルしてよろしいですか，以及明示返回くじ箱選択畫面；確認連結id尾碼_lbCancel。未點擊或送出取消。
+  - 訂單頁不帶pid；可用隱藏欄位id尾碼_hfProductId核對商品，不讀取或記錄收件資料。只支援此訂單確認頁，拒絕後續選籤／付款頁。輪到詳情頁只在明確的手動離箱請求中走購入入口後取消，不在平時監看自動操作。
+  - 不延用前輪已消耗的測試／服務重啟授權；本輪先準備可審查修正與打包。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：進行中
+
+### H-056 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-055
+- 內容：
+  - 人類要求查看完畢停止電腦操作技能，已停止；後續不以技能操作Chrome。原A訂單頁未點取消，未操作網站隊伍。
+  - 本輪6項離線回歸獲本人同意，首次6/6通過；補充導覽檢查後再跑核准的同6項，6/6通過（0.126秒）。包含輪到提示／詳情／既有訂單頁三種起點、商品不符、未知確認、取消結果不明不重送、拒絕後續購買頁、送出前商品變更。未擴跑全套。
+  - 人類另回報切回視窗有時無法還原最小化，授權修改共用focus_window與focus API、對應測試。原因：原先僅bring_to_front且focus需等帳號lock；現改CDP只還原minimized後再bring_to_front，focus API在lock外有8秒上限，session必定detach。保留最大化與一般視窗大小。
+  - 人類另同意2項切回視窗離線測試，最終2/2通過（0.059秒）；首次API測試因fixture Host缺18766被403拒絕，已修測試標頭，不放寬正式Host驗證。既有test_manager開窗測試同步補CDP fixture，未執行該項。
+  - 人類明確同意「完成後可以重開」，授權本輪打包後重啟服務及GUI並接回原Chrome；不重送任何離箱／排隊請求。第一輪44打包已完成，加入focus修改後須重新建置最終44才套用。
+- 改動檔案：
+  - source/manager.py、source/native_ui.py、source/test_requeue_background.py、source/test_manager.py
+  - source/AGENTS.md、source/AI_CONTEXT.md、source/使用說明.md、design/T-019-test-guide.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 狀態：進行中
+
+### H-057 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-054、H-055、H-056
+- 內容：
+  - 服務1.5.44完成手動輪到後取消離箱：輪到提示確認／詳情購入入口→CartAndShipping訂單確認→購入キャンセル→cancelDialog內はい→同商品正常列表→既有start監看。也可從既有訂單確認頁起步。商品唯一性及送出前重查、未知對話框／後續購買頁停止、取消逾時不重送；不選籤／付款。
+  - 本人核准的6項離箱回歸最終6/6通過（0.126秒）；另2項切回回歸最終2/2通過（0.059秒）。既有test_manager開窗fixture同步CDP資料但未跑。py_compile與CRLF-aware diff check通過，43份來源雜湊更新；沒有宣稱全套／實站驗收通過。
+  - 人類進一步說明切回應從其他應用後彈到前方。UI1.5.45於本人點focus的Tk執行緒先呼叫AllowSetForegroundWindow(ASFW_ANY)短暫交出前景權限，再送背景focus；服務44還原minimized、bring_to_front且focus不等帳號lock。不使用永久置頂或輸入注入，不改Windows前景鎖設定。參考Microsoft官方AllowSetForegroundWindow文件；實機前景效果尚待本人確認，該GUI平台呼叫只做語法／打包檢查。
+  - 已依「查看完畢就關閉電腦操作技能」停止技能，不再以技能操作Chrome。錄影僅取得開頭抽樣畫面，後續原始路徑已不存在，未宣稱逐幀驗收；人類文字已明確定義置前需求。
+  - 首次依本輪重啟同意換服務44並接回三帳號，但後續認證查核又出現43，與人類截圖中舊版等待釋放一致；未斷言由何人操作造成。已關閉確定為43的舊GUI，正常shutdown再出現的43，確認監聽釋放後由45 EXE啟動服務44，重新接回A/B/C，再開GUI45。未重送舊離箱或排隊請求，未殺Chrome或清登入。
+  - 最終認證API確認version=1.5.44；三帳號opened=true、requeuePending=false；當時A idle、B/C waiting。程序主視窗標題確認v1.5.45。這些僅是接回與版本結果，不等於A已取消成功。
+  - 最終分享產物KujiDesk-share-v1.5.45/KujiDesk.exe，58,654,550 bytes，SHA-256 d5e0135037b5b5ac3ae9cdb39014ba949b6a146a124d7ff9335351e0c8962c3d。桌面已建立「一番賞助手 v1.5.45 離箱與切回修正版」捷徑，沿用KujiDesk-T019 Runtime；EXE／Runtime／私人資料不提交。
+  - 未驗證：真實三階段取消／確認／釋放與監看續接、Windows從其他應用後置前與最小化還原。由本人在GUI45／服務44按一次離箱驗收，不把舊43的失敗當成44實測。未執行其餘測試、未合併main。
+- 改動檔案：
+  - source/manager.py、source/native_ui.py、source/test_requeue_background.py、source/test_manager.py
+  - source/AGENTS.md、source/AI_CONTEXT.md、source/使用說明.md、design/T-019-test-guide.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：使用已開GUI45驗收離箱及切回視窗；避免再用舊版捷徑重啟服務。
+  - 製作A：審查feature/T-019的PR #5；未合併main。
+- 狀態：待審

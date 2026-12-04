@@ -79,6 +79,8 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_open_existing_window_focuses_without_navigating(self):
         account = self.a
         account.page = Mock(is_closed=Mock(return_value=False), bring_to_front=AsyncMock())
+        session = Mock(send=AsyncMock(return_value={'windowId':42, 'bounds':{'windowState':'normal'}}), detach=AsyncMock())
+        account.context = Mock(new_cdp_session=AsyncMock(return_value=session))
         await account.open(CONFIG)
         account.page.bring_to_front.assert_awaited_once()
         account.page.goto.assert_not_called()

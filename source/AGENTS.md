@@ -1,5 +1,15 @@
 # Kuji 管理程式工作規範
 
+## UI v1.5.45（服務1.5.44）：背景Chrome置前
+- 本人按focus時，在Tk主執行緒送背景請求前呼叫Windows AllowSetForegroundWindow(ASFW_ANY)，讓CDP帶前Chrome有當次前景權限；不設永久置頂、不注入按鍵、不改系統前景鎖設定。Windows在後續使用者輸入時收回此暫時授權。
+- 只換GUI即可搭配服務44的最小化還原與免等帳號鎖；實機置前仍由本人驗收。
+
+## v1.5.44 輪到後手動離箱（優先於歷史等待逾時規則）
+- focus_window先以CDP Browser.getWindowForTarget查視窗，僅minimized時setWindowBounds(normal)，再bring_to_front；focus API在帳號lock外執行，避免等待入場／離箱。必須detach短暫CDP session，不改最大化／一般視窗尺寸。
+- 只在本人確認requeue後，從輪到提示／詳情頁的lbMoveToCartFlow進入CartAndShipping.aspx，或從既有訂單確認頁，使用購入キャンセル與cancelDialog內lbCancel返回列表。不得點lbNext、選籤或付款。
+- 訂單頁無pid參數，必須用唯一input[id$="_hfProductId"]核對原config.pid，送出取消前重查。僅接受CartAndShipping.aspx，後續購買頁、商品不符及未知確認均停止；結果不明不得重送。只有同商品正常選箱列表經既有檢查通過才start。
+- 本輪6項離線回歸須本人同意後執行；套用服務仍需本輪重啟同意。語法檢查與分享建置沿用下方命令，輸出KujiDesk-share-v1.5.44。
+
 ## v1.5.43 排隊監看不得持有提交鎖
 - enter_queue僅處理單次提交與短暫同步，之後將observe_queue交給Account.task背景執行並返回；付款逾時重排的soldout_task不得持鎖等待整段隊伍。hunt與付款逾時兩個呼叫端共用此約定。
 - state觸發自動修復須避開soldout_task與requeue_task；_auto_heal_uncertain在帳號lock內重查phase與恢復任務，避免輪詢啟動另一條監看／離箱流程。

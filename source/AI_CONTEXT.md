@@ -1,5 +1,15 @@
 # Kuji Desk AI 接手摘要
 
+## 2026-12-04 UI v1.5.45（服務1.5.44）：切回視窗應從背景彈出
+- 人類補充要從其他應用後面將Chrome帶到前方，不只還原最小化。GUI的focus點擊補Windows AllowSetForegroundWindow暫時授權，再送既有focus API。只需換GUI，不再次重啟服務。
+- 服務44已依本輪同意重啟並接回A/B/C；GUI45已切換、服務44已接回A/B/C，最終紀錄見根目錄HANDOFF H-057。無電腦操作技能或真實focus測試，實機驗收待本人。
+
+## 2026-12-04 v1.5.44：輪到後使用網站取消入口離箱
+- 同輪補上切回Chrome時還原最小化視窗，focus API不等待帳號lock。人類另核准2項離線回歸，最終2/2通過；首次API測試Host fixture少了18766被403拒絕，已修測試標頭，未放寬服務驗證。人類已同意完成後重啟，保留Chrome並接回原視窗。
+- 人類提供完整流程並授權實作；唯讀核對A訂單頁的showDialog／cancelDialog／lbCancel與商品隱藏欄位。已依人類要求停止電腦操作，未替A取消。
+- 手動離箱支援輪到提示、輪到詳情及CartAndShipping.aspx；訂單商品核對後取消，返回同商品正常列表才重新監看。移除原ready只能等待逾時的分支，不選籤／付款，不接受後續checkout頁。
+- 本輪人類同意6項離線回歸，首次6/6通過。最新建置、驗證與是否已套用請看根目錄HANDOFF H-055起；未取得新重啟同意前仍保留服務1.5.43。
+
 ## 2026-12-04 v1.5.43：B離箱持鎖根因
 - B付款逾時恢復持有Account.lock呼叫enter_queue，舊版enter_queue直接await observe_queue，造成鎖直到整段排隊結束才釋放；手動requeue只受理卻無法進入執行。此次在共用enter_queue修正，提交後將監看交給Account.task並返回。
 - 自動修復與售完／付款逾時恢復互斥；自動修復在lock內重查條件，避免返回列表時又啟動其他監看流程。

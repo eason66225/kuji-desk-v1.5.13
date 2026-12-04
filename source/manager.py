@@ -51,10 +51,11 @@ from plain_chrome import connect_account_chrome
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.43'
+VERSION = '1.5.44'
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
+ORDER_PATH = '/Form/Order/CartAndShipping.aspx'
 FETCH_BOX_HTML = """async (url) => {
     if (location.href !== url) throw new Error('分頁網址已變更');
     const controller = new AbortController();
@@ -345,6 +346,14 @@ class Account:
     async def focus_window(self):
         if not self.page or self.page.is_closed():
             raise ValueError('請先開啟獨立視窗。')
+        session = await self.context.new_cdp_session(self.page)
+        try:
+            window = await session.send('Browser.getWindowForTarget')
+            if window['bounds']['windowState'] == 'minimized':
+                await session.send('Browser.setWindowBounds', {
+                    'windowId':window['windowId'], 'bounds':{'windowState':'normal'}})
+        finally:
+            await session.detach()
         await self.page.bring_to_front()
 
     def on_context_closed(self, context):
@@ -1304,38 +1313,56 @@ class Account:
                 and url.path == DETAIL_PATH and query.get('pid',[''])[0] == self.config.get('pid')
                 and query.get('lbdid',[''])[0] == self.target.get('id'))
 
-    async def wait_turn_then_requeue(self, config, box_id):
-        acknowledged = False
-        try:
-            while not self.cancel.is_set():
-                signal = await self.read_detail()
-                current = urlparse(signal['url'])
-                query = parse_qs(current.query)
-                if current.netloc != 'on-line.1kuji.com' or query.get('pid',[''])[0] != config['pid']:
-                    raise ValueError('已離開原商品，停止等待離箱。')
-                if current.path == LIST_PATH:
-                    async with self.lock:
-                        self.phase = 'idle'
-                        await self.leave_and_requeue()
-                    return
-                if current.path != DETAIL_PATH or query.get('lbdid',[''])[0] != box_id:
-                    raise ValueError('目前頁面或箱號已變更，停止等待離箱。')
-                if signal.get('exitVisible'):
-                    async with self.lock:
-                        self.phase = 'idle'
-                        await self.leave_and_requeue()
-                    return
-                if signal.get('paymentTimeout') and not acknowledged:
-                    acknowledged = True
-                    self.event('已要求離箱，確認網站明示的逾時取消後等待返回列表')
-                    await self.page.locator('#customAlert .ok-button').click(timeout=5000, no_wait_after=True)
-                await asyncio.sleep(1)
-        except CloudflarePaused:
-            return
-        except Exception as error:
-            self.phase, self.note = 'uncertain', '等待離箱未完成：'+str(error)[:200]
-            self.persist()
-            self.event(self.note)
+    async def cancel_turn_purchase(self, config):
+        # Only the explicit requeue request may enter step 1 to reach cancellation.
+        current = urlparse(self.page.url)
+        if current.scheme != 'https' or current.netloc != 'on-line.1kuji.com':
+            raise ValueError('已離開原網站，停止離箱。')
+        if current.path == DETAIL_PATH:
+            if parse_qs(current.query).get('pid',[''])[0] != config['pid']:
+                raise ValueError('目前箱頁商品已變更，停止離箱。')
+            before = self.page.url
+            alert = self.page.locator('#customAlert')
+            if await alert.is_visible():
+                text = await alert.inner_text()
+                if 'あなたの番です' not in text or 'くじ箱画面に進みます' not in text:
+                    raise ValueError('輪到提示內容不符，未自動確認。')
+                await alert.locator('.ok-button').click(timeout=8000, no_wait_after=True)
+                await alert.wait_for(state='hidden', timeout=8000)
+            if self.page.url != before:
+                raise ValueError('輪到確認後頁面已變更，請重新查看。')
+            purchase = self.page.locator('[id$="_lbMoveToCartFlow"]')
+            if await purchase.count() != 1 or not await purchase.is_visible():
+                raise ValueError('未找到唯一的輪到後購入入口，未繼續。')
+            if self.page.url != before:
+                raise ValueError('購入入口確認期間頁面已變更，未繼續。')
+            self.event('依手動離箱要求進入訂單確認頁，僅為使用網站取消入口')
+            await purchase.click(timeout=8000, no_wait_after=True)
+            await self.page.wait_for_url(lambda url: urlparse(str(url)).netloc == 'on-line.1kuji.com'
+                and urlparse(str(url)).path == ORDER_PATH, timeout=15000)
+        await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
+        await self.read_detail()  # Preserve the existing verification pause.
+        current = urlparse(self.page.url)
+        if current.scheme != 'https' or current.netloc != 'on-line.1kuji.com' or current.path != ORDER_PATH:
+            raise ValueError('目前不是訂單內容確認頁，未取消或繼續購買。')
+        products = await self.page.locator('input[id$="_hfProductId"]').evaluate_all('(els) => els.map(e => e.value)')
+        if products != [config['pid']]:
+            raise ValueError('訂單商品與原商品不符或不唯一，未送出取消。')
+        dialog = self.page.locator('#cancelDialog')
+        if not await dialog.is_visible():
+            await self.page.get_by_text('購入キャンセル', exact=True).click(timeout=8000, no_wait_after=True)
+        await dialog.wait_for(state='visible', timeout=8000)
+        text = await dialog.inner_text()
+        if '購入キャンセルしてよろしいですか' not in text or 'くじ箱選択画面に戻ります' not in text:
+            raise ValueError('購入取消確認內容不符，未自動同意。')
+        # Recheck identity after opening the dialog; never click Next or select tickets.
+        if self.page.url != ORIGIN+ORDER_PATH or await self.page.locator('input[id$="_hfProductId"]').evaluate_all('(els) => els.map(e => e.value)') != [config['pid']]:
+            raise ValueError('取消確認期間頁面或商品已變更，未送出取消。')
+        self.event('確認網站購入取消（僅一次），等待返回同商品選箱列表')
+        await dialog.locator('[id$="_lbCancel"]').filter(has_text=re.compile(r'^\s*はい\s*$')).click(timeout=8000, no_wait_after=True)
+        await self.page.wait_for_url(lambda url: urlparse(str(url)).netloc == 'on-line.1kuji.com'
+            and urlparse(str(url)).path == LIST_PATH
+            and parse_qs(urlparse(str(url)).query).get('pid',[''])[0] == config['pid'], timeout=15000)
 
     def begin_requeue(self):
         if self.requeue_task and not self.requeue_task.done():
@@ -1374,9 +1401,9 @@ class Account:
         if self.phase in {'watching','opening','submitting','leaving'} or not self.page or self.page.is_closed():
             raise ValueError('請先停止監看，或等候正在送出的操作完成。')
         current = urlparse(self.page.url)
-        if current.scheme != 'https' or current.netloc != 'on-line.1kuji.com' or current.path not in {LIST_PATH,DETAIL_PATH}:
+        if current.scheme != 'https' or current.netloc != 'on-line.1kuji.com' or current.path not in {LIST_PATH,DETAIL_PATH,ORDER_PATH}:
             raise ValueError('請在目前視窗開啟選箱或箱子詳情頁；也可重啟此帳號視窗。')
-        pid = parse_qs(current.query).get('pid',[''])[0]
+        pid = self.config.get('pid','') if current.path == ORDER_PATH else parse_qs(current.query).get('pid',[''])[0]
         data = dict(self.config)
         data['url'] = ORIGIN+LIST_PATH+'?'+urlencode({'pid':pid,'pno':1})
         config = validate_config(data)
@@ -1385,17 +1412,8 @@ class Account:
         has_exit = await exit_button.count() == 1 and await exit_button.is_visible()
         self.event('正在確認目前箱頁與網站退出入口')
         signal = await asyncio.wait_for(self.read_detail(), timeout=15)
-        if current.path == DETAIL_PATH and not has_exit and signal.get('ready'):
-            await self.cancel_observer()
-            self.cancel = asyncio.Event()
-            self.config = config
-            self.phase, self.note = 'recovering', '已要求離箱；目前輪到你且網站沒有退出入口，等待網站釋放名額並返回列表後重新監看，可按停止取消。'
-            self.persist()
-            self.event(self.note)
-            box_id = parse_qs(current.query).get('lbdid',[''])[0]
-            self.task = asyncio.create_task(self.wait_turn_then_requeue(config, box_id))
-            return
-        if not has_exit and signal.get('ahead') is not None:
+        cancel_purchase = current.path == ORDER_PATH or (current.path == DETAIL_PATH and not has_exit and signal.get('ready'))
+        if not has_exit and not cancel_purchase and signal.get('ahead') is not None:
             raise ValueError('網站仍顯示隊伍但退出入口尚未出現，請重新查看或重啟此帳號。')
         await self.cancel_observer()
         self.cancel = asyncio.Event()
@@ -1403,7 +1421,9 @@ class Account:
         self.exit_available = self.refresh_available = False
         self.persist()
         try:
-            if has_exit:
+            if cancel_purchase:
+                await self.cancel_turn_purchase(config)
+            elif has_exit:
                 self.event('點擊網站退出入口（僅一次）')
                 await exit_button.click(timeout=8000, no_wait_after=True)
                 dialog = self.page.locator('#customConfirm')
@@ -1568,6 +1588,10 @@ def create_app(manager):
         if ident not in manager.accounts:
             raise ValueError('帳號無效。')
         a = manager.accounts[ident]
+        # Focusing must not wait behind queue submission or recovery locks.
+        if command == 'focus':
+            await asyncio.wait_for(a.focus_window(), timeout=8)
+            return web.json_response({'ok':True,'account':a.state()})
         if command == 'requeue':
             if data.get('confirmed') is not True:
                 raise ValueError('請確認放棄目前隊伍並重新監看。')
@@ -1622,8 +1646,6 @@ def create_app(manager):
                 if data.get('confirmed') is not True:
                     raise ValueError('請確認已檢查網站狀態。')
                 await a.reset()
-            elif command == 'focus':
-                await a.focus_window()
             elif command == 'label':
                 a.label = str(data.get('label','')).strip()[:24] or f'帳號 {ident}'
                 a.persist()

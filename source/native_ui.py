@@ -1,5 +1,6 @@
 """Native Windows/Tk UI. Queue automation stays in the authenticated local service."""
 from concurrent.futures import ThreadPoolExecutor
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -16,8 +17,8 @@ from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, urlencode, urlparse
 from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
 
-VERSION='1.5.43'
-UI_VERSION='1.5.43'
+VERSION='1.5.44'
+UI_VERSION='1.5.45'
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
 RED='#e05252'; GREEN='#38a169'
 # T-007: 綠／紅底按鈕的文字色。白字對比僅 3.25:1／3.82:1，低於 WCAG AA 4.5:1；
@@ -682,7 +683,7 @@ class NativeUI:
         if self.service_version != VERSION and action in {'start','requeue','inspect','navigate','api_inventory'}:
             messagebox.showinfo('套用新版','目前背景服務仍是舊版。請先按右上角「重新啟動服務」套用新版；重啟可能中斷目前隊伍，請於重啟後自行確認。',parent=self.root)
             return
-        confirms={'requeue':'會依目前視窗退出或返回列表，放棄原順位，再開始找新滿箱。只影響此帳號。',
+        confirms={'requeue':'會放棄此帳號原順位，再開始找新滿箱。若已輪到，會確認輪到提示、進入訂單內容確認頁，並按「購入キャンセル」及「はい」取消後返回選箱；不選籤或付款。是否繼續？',
                   'reset':'只清除助手任務，不會替你退出網站隊伍。確認已完成或退出隊伍？'}
         if action in confirms and not messagebox.askyesno('確認操作',confirms[action],parent=self.root):return
         try:
@@ -693,6 +694,9 @@ class NativeUI:
                 return
             config = {}
         data = {**config, 'id':ident, 'action':action, 'confirmed':True}
+        if action == 'focus' and os.name == 'nt':
+            # The foreground GUI lends activation permission to Chrome for this click.
+            ctypes.windll.user32.AllowSetForegroundWindow(ctypes.c_uint32(0xffffffff))
         def send_action():
             if action == 'open':
                 self.client.ensure_server(login_only=True)

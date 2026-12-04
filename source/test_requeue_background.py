@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from manager import Manager, now
+from manager import Manager, now, ORIGIN, LIST_PATH, DETAIL_PATH, ORDER_PATH, validate_config
 
 
 class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
@@ -96,3 +96,138 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
         account.metrics['queueApiAt'] = now()
         signal = await account.read_detail()
         self.assertIsNone(signal['ahead'])
+
+    def prepare_purchase_cancel(self, stage='order'):
+        account = self.account
+        account.config = validate_config({'url':ORIGIN+LIST_PATH+'?pid=sample',
+            'count':70, 'minSeconds':2.2, 'maxSeconds':4.5})
+        detail = ORIGIN+DETAIL_PATH+'?pid=sample&lbdid=0123456789ABCDEF'
+        account.phase = 'ready'
+        page = account.page
+        page.url = ORIGIN+ORDER_PATH if stage == 'order' else detail
+        exit_button = Mock(count=AsyncMock(return_value=0), is_visible=AsyncMock(return_value=False))
+        products = Mock(evaluate_all=AsyncMock(return_value=['sample']))
+        acknowledge = Mock(click=AsyncMock())
+        alert = Mock(is_visible=AsyncMock(return_value=stage == 'alert'),
+            inner_text=AsyncMock(return_value='あなたの番です 順番が来ましたのでくじ箱画面に進みます。'),
+            locator=Mock(return_value=acknowledge), wait_for=AsyncMock())
+        async def enter(**kwargs):
+            page.url = ORIGIN+ORDER_PATH
+        purchase = Mock(count=AsyncMock(return_value=1), is_visible=AsyncMock(return_value=True),
+            click=AsyncMock(side_effect=enter))
+        async def cancel(**kwargs):
+            page.url = ORIGIN+LIST_PATH+'?pid=sample'
+        yes = Mock(click=AsyncMock(side_effect=cancel))
+        yes.filter = Mock(return_value=yes)
+        dialog = Mock(is_visible=AsyncMock(return_value=False), wait_for=AsyncMock(),
+            inner_text=AsyncMock(return_value='購入キャンセルしてよろしいですか？ くじ箱選択画面に戻ります'),
+            locator=Mock(return_value=yes))
+        opener = Mock(click=AsyncMock())
+        body = Mock(inner_text=AsyncMock(return_value='くじ箱選択'))
+        selectors = {'[id$="_lbExitQueue"]':exit_button, '#customAlert':alert,
+            '[id$="_lbMoveToCartFlow"]':purchase, 'input[id$="_hfProductId"]':products,
+            '#cancelDialog':dialog, 'body':body}
+        page.locator = Mock(side_effect=lambda selector:selectors[selector])
+        page.get_by_text = Mock(return_value=opener)
+        async def wait_url(predicate, **kwargs):
+            if not predicate(page.url):
+                raise TimeoutError('Not returned to expected page')
+        page.wait_for_url = AsyncMock(side_effect=wait_url)
+        page.wait_for_load_state = AsyncMock()
+        page.content = AsyncMock(return_value='box list fixture')
+        page.goto = AsyncMock()
+        async def read():
+            return {'url':page.url, 'ready':stage != 'order', 'ahead':None}
+        account.read_detail = AsyncMock(side_effect=read)
+        account.wait_temporary_page = AsyncMock()
+        account.follow_product_to_list = AsyncMock()
+        account.start = AsyncMock()
+        return products, dialog, yes, purchase, acknowledge
+
+    async def test_turn_exit_from_all_three_screens_returns_to_monitoring(self):
+        for stage in ('alert', 'detail', 'order'):
+            with self.subTest(stage=stage):
+                products, dialog, yes, purchase, acknowledge = self.prepare_purchase_cancel(stage)
+                with patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+                    await self.account.leave_and_requeue()
+                yes.click.assert_awaited_once()
+                self.account.start.assert_awaited_once()
+                self.account.page.goto.assert_not_awaited()
+                self.assertEqual(purchase.click.await_count, int(stage != 'order'))
+                self.assertEqual(acknowledge.click.await_count, int(stage == 'alert'))
+                self.account.page.get_by_text.assert_called_once_with('購入キャンセル', exact=True)
+                dialog.locator.assert_called_once_with('[id$="_lbCancel"]')
+
+    async def test_purchase_cancel_rejects_other_or_multiple_products(self):
+        for products_on_page in (['other'], ['sample', 'other'], []):
+            with self.subTest(products=products_on_page):
+                products, dialog, yes, *_ = self.prepare_purchase_cancel()
+                products.evaluate_all.return_value = products_on_page
+                with self.assertRaises(ValueError):
+                    await self.account.leave_and_requeue()
+                yes.click.assert_not_awaited()
+                self.account.page.get_by_text.assert_not_called()
+                self.account.start.assert_not_awaited()
+
+    async def test_purchase_cancel_rejects_unknown_confirmation(self):
+        _, dialog, yes, *_ = self.prepare_purchase_cancel()
+        dialog.inner_text.return_value = 'Unknown confirmation'
+        with self.assertRaises(ValueError):
+            await self.account.leave_and_requeue()
+        yes.click.assert_not_awaited()
+        self.account.start.assert_not_awaited()
+
+    async def test_purchase_cancel_does_not_repeat_or_monitor_after_timeout(self):
+        _, _, yes, *_ = self.prepare_purchase_cancel()
+        yes.click.side_effect = TimeoutError('Outcome unknown')
+        with self.assertRaises(ValueError):
+            await self.account.leave_and_requeue()
+        yes.click.assert_awaited_once()
+        self.account.start.assert_not_awaited()
+        self.account.page.goto.assert_not_awaited()
+
+    async def test_purchase_cancel_rejects_later_checkout_page(self):
+        self.prepare_purchase_cancel()
+        self.account.page.url = ORIGIN+'/Form/Order/Payment.aspx'
+        with self.assertRaises(ValueError):
+            await self.account.leave_and_requeue()
+        self.account.page.get_by_text.assert_not_called()
+        self.account.start.assert_not_awaited()
+
+    async def test_purchase_cancel_rechecks_product_before_submission(self):
+        products, _, yes, *_ = self.prepare_purchase_cancel()
+        products.evaluate_all.side_effect = [['sample'], ['other']]
+        with self.assertRaises(ValueError):
+            await self.account.leave_and_requeue()
+        yes.click.assert_not_awaited()
+        self.account.start.assert_not_awaited()
+
+    async def test_focus_restores_only_minimized_window_and_detaches(self):
+        account = self.account
+        for state in ('minimized', 'maximized', 'normal'):
+            with self.subTest(state=state):
+                session = Mock(send=AsyncMock(return_value={'windowId':42, 'bounds':{'windowState':state}}),
+                    detach=AsyncMock())
+                account.context = Mock(new_cdp_session=AsyncMock(return_value=session))
+                account.page.bring_to_front = AsyncMock()
+                await account.focus_window()
+                self.assertEqual(session.send.await_count, 2 if state == 'minimized' else 1)
+                if state == 'minimized':
+                    session.send.assert_any_await('Browser.setWindowBounds',
+                        {'windowId':42, 'bounds':{'windowState':'normal'}})
+                session.detach.assert_awaited_once()
+                account.page.bring_to_front.assert_awaited_once()
+
+    async def test_focus_api_does_not_wait_for_account_lock(self):
+        from aiohttp.test_utils import TestClient, TestServer
+        from manager import create_app
+        account = self.account
+        account.focus_window = AsyncMock()
+        account.state = Mock(return_value={})
+        async with TestClient(TestServer(create_app(account.manager))) as client:
+            async with account.lock:
+                response = await asyncio.wait_for(client.post('/api/action',
+                    json={'id':'A','action':'focus'},
+                    headers={'Host':'127.0.0.1:18766','Authorization':'Bearer '+account.manager.token}), timeout=1)
+                self.assertEqual(response.status, 200)
+                account.focus_window.assert_awaited_once()
