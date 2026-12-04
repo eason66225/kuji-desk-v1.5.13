@@ -13,9 +13,11 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from urllib.parse import parse_qs, urlencode, urlparse
+from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
 
 VERSION='1.5.40'
-UI_VERSION='1.5.40'
+UI_VERSION='1.5.41'
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
 RED='#e05252'; GREEN='#38a169'
 # T-007: 綠／紅底按鈕的文字色。白字對比僅 3.25:1／3.82:1，低於 WCAG AA 4.5:1；
@@ -26,6 +28,21 @@ ON_ACCENT='#10151c'
 DISABLED_BG='#283648'
 DISABLED_FG='#A0AEC0'
 COLORS={'A':'#8bb9ff','B':'#d7f896','C':'#ffbe84'}
+
+
+def detected_product_url(account):
+    if not account.get('opened'):
+        raise ValueError('請先開啟此帳號的 Chrome 並選擇商品。')
+    import html
+    current = urlparse(html.unescape(account.get('url') or ''))
+    if current.scheme != 'https' or current.netloc != 'on-line.1kuji.com':
+        raise ValueError('請先在此帳號的 Chrome 開啟一番賞商品或選箱頁。')
+    if current.path == DETAIL_PATH:
+        current = current._replace(path=LIST_PATH, query=urlencode({'pid':parse_qs(current.query).get('pid',[''])[0], 'pno':1}))
+    url, pid = entry_url(current.geturl())
+    if not pid or current.path not in {LIST_PATH, '/Form/Product/ProductDetail.aspx'}:
+        raise ValueError('尚未讀到商品，請先在此帳號的 Chrome 選擇商品。')
+    return url
 
 
 class Client:
@@ -131,7 +148,7 @@ class NativeUI:
             self.cloudflare_popups={}
         self.connection=tk.StringVar(value='正在連接背景服務…')
         self.notice=tk.StringVar(value='關閉此視窗不會自動退出網站隊伍。')
-        self.url=tk.StringVar(value='https://on-line.1kuji.com/Form/Product/SelectBox.aspx?pid=sap_0000008694&pno=1')
+        self.url=tk.StringVar(value='尚未讀到商品，請在各帳號 Chrome 選擇商品。')
         self.count=tk.StringVar(value='70');self.low=tk.StringVar(value='2.2');self.high=tk.StringVar(value='4.5')
         self.auto=tk.BooleanVar(value=True)
         self.entry_refresh=tk.BooleanVar(value=True)
@@ -226,9 +243,9 @@ class NativeUI:
         self.button(header,'🔔 DC Webhook 設定',self.discord_settings,bg='#2b3d52',fg='#ffffff').pack(side='right')
         self.label(self.root,var=self.connection,color=MUTED,anchor='w').pack(fill='x',padx=24)
         settings=tk.Frame(self.root,bg=PANEL,padx=16,pady=12);settings.pack(fill='x',padx=24,pady=12)
-        self.label(settings,'商品／選箱網址（可先填網站首頁）',size=10,color=MUTED).grid(row=0,column=0,sticky='w')
-        tk.Entry(settings,textvariable=self.url,bg='#101720',fg=TEXT,insertbackground=TEXT,
-                 relief='flat',font=('Segoe UI',10)).grid(row=1,column=0,sticky='ew',ipady=7,padx=(0,12))
+        self.label(settings,'商品／選箱網址（依各帳號 Chrome 自動抓取）',size=10,color=MUTED).grid(row=0,column=0,sticky='w')
+        self.label(settings,var=self.url,size=9,anchor='w',justify='left',wraplength=650).grid(
+            row=1,column=0,sticky='ew',ipady=7,padx=(0,12))
         for col,(label,var) in enumerate([('目標籤數',self.count),('最短秒數',self.low),('最長秒數',self.high)],1):
             self.label(settings,label,size=10,color=MUTED).grid(row=0,column=col,sticky='w')
             tk.Entry(settings,textvariable=var,width=8,bg='#101720',fg=TEXT,insertbackground=TEXT,
@@ -269,7 +286,7 @@ class NativeUI:
             buttons={}
             for row,pair in enumerate([ [('open','開啟／登入'),('monitor','開始監看')],
                                         [('requeue','離開目前箱並監看'),('inspect','重新查看／修復')],
-                                        [('restart','重新連接專用 Chrome'),('rename','修改帳號名稱')],
+                                        [('rename','修改帳號名稱')],
                                         ]):
                 for column,(action,text) in enumerate(pair):
                     b=self.button(actions,text,lambda i=ident,a=action:self.act(i,a),action=='monitor')
@@ -294,7 +311,6 @@ class NativeUI:
         if settings_file.exists():
             try:
                 data = json.loads(settings_file.read_text(encoding='utf-8'))
-                if 'url' in data: self.url.set(str(data['url']))
                 if 'count' in data: self.count.set(str(data['count']))
                 if 'minSeconds' in data: self.low.set(str(data['minSeconds']))
                 if 'maxSeconds' in data: self.high.set(str(data['maxSeconds']))
@@ -304,7 +320,7 @@ class NativeUI:
             except Exception:
                 pass
 
-    def save_settings(self, silent=False):
+    def save_settings(self, silent=False, apply=True):
         try:
             cfg = self.config()
             if cfg['minSeconds'] <= 0 or cfg['maxSeconds'] <= 0:
@@ -313,9 +329,12 @@ class NativeUI:
                 raise ValueError('最短秒數不能大於最長秒數。')
             settings_file = self.runtime / 'ui-settings.json'
             settings_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
-            for ident in self.accounts:
+            for ident,account in self.accounts.items() if apply else []:
+                if 'config' not in account:
+                    continue
                 try:
-                    self.submit(ident, lambda i=ident: self.client.call('action', {'id': i, 'action': 'config', **cfg}))
+                    saved = {**cfg, 'url':account.get('config',{}).get('url') or ORIGIN}
+                    self.submit(ident, lambda i=ident,c=saved: self.client.call('action', {'id': i, 'action': 'config', **c}))
                 except Exception:
                     pass
             if not silent:
@@ -328,7 +347,7 @@ class NativeUI:
             return False
 
     def config(self):
-        return {'url':self.url.get().strip(),'count':int(self.count.get()),'minSeconds':float(self.low.get()),
+        return {'url':ORIGIN,'count':int(self.count.get()),'minSeconds':float(self.low.get()),
                 'maxSeconds':float(self.high.get()),'autoResumeSoldOut':self.auto.get(),
                 'entryRefresh':self.entry_refresh.get(),
                 'autoRefreshInventory':self.auto_refresh_inv.get()}
@@ -576,10 +595,16 @@ class NativeUI:
                 connection += ' 登入服務有新版，請按「重新啟動服務」套用。'
         self.connection.set(f'獨立介面 v{UI_VERSION}　｜　{connection}')
         self.accounts={a['id']:a for a in state.get('accounts',[])}
+        detected=[]
+        for ident in 'ABC':
+            try:
+                detected.append(ident+'：'+detected_product_url(self.accounts.get(ident,{})))
+            except ValueError:
+                detected.append(ident+'：尚未讀到商品')
+        self.url.set('\n'.join(detected))
         self.show_cloudflare_alerts()
         self.refresh_logs()
         for ident,c in self.cards.items():
-            c['buttons']['restart'].config(state='normal' if ident not in self.busy else 'disabled')
             if ident not in self.accounts:
                 c['buttons']['open'].config(text='開啟／登入',state='normal' if ident not in self.busy else 'disabled')
                 for action in ('monitor','inspect','requeue','rename'):
@@ -622,7 +647,6 @@ class NativeUI:
             enabled={'open':True,'monitor':a.get('canStart') or a.get('canStop'),
                      'inspect':a.get('canInspect'),
                      'requeue':not login_only and a.get('canRequeue'),
-                     'restart':True,
                      'rename':True}
             for action,b in c['buttons'].items():
                 on = bool(enabled[action]) and ident not in self.busy
@@ -633,10 +657,7 @@ class NativeUI:
 
 
     def act(self,ident,action):
-        if action == 'restart' or (action == 'open' and not self.accounts.get(ident, {}).get('opened')):
-            if self.accounts.get(ident, {}).get('phase') in {'watching','recovering','opening','submitting','leaving','waiting','ready','uncertain'}:
-                messagebox.showinfo('確認目前任務','請先停止助手任務並確認網站隊伍，再重新連接專用 Chrome。',parent=self.root)
-                return
+        if action == 'open' and not self.accounts.get(ident, {}).get('opened'):
             try:
                 config = self.config()
             except ValueError:
@@ -649,7 +670,9 @@ class NativeUI:
                 current = self.client.alive()
                 if not current or current.get('version') != VERSION:
                     raise ValueError('目前仍是舊版服務，請於隊伍結束後重新啟動服務再測試。')
-                return self.client.call('action', {**config, 'id':ident, 'action':'open'}, timeout=190)
+                account=next((a for a in current.get('accounts',[]) if a['id']==ident),{})
+                opened_config={**config, 'url':account.get('config',{}).get('url') or ORIGIN}
+                return self.client.call('action', {**opened_config, 'id':ident, 'action':'open'}, timeout=190)
             self.submit(ident, open_dedicated_chrome)
             return
         if action=='api_inventory':
@@ -667,11 +690,10 @@ class NativeUI:
         if action=='rename':
             self.rename(ident)
             return
-        if self.service_version != VERSION and action in {'requeue','inspect','restart','navigate','api_inventory'}:
+        if self.service_version != VERSION and action in {'start','requeue','inspect','navigate','api_inventory'}:
             messagebox.showinfo('套用新版','目前背景服務仍是舊版。請先按右上角「重新啟動服務」套用新版；重啟可能中斷目前隊伍，請於重啟後自行確認。',parent=self.root)
             return
         confirms={'requeue':'會依目前視窗退出或返回列表，放棄原順位，再開始找新滿箱。只影響此帳號。',
-                  'restart':'會中止此帳號的助手任務，再重新連接目前 Chrome。請重新確認網站隊伍。',
                   'reset':'只清除助手任務，不會替你退出網站隊伍。確認已完成或退出隊伍？'}
         if action in confirms and not messagebox.askyesno('確認操作',confirms[action],parent=self.root):return
         try:
@@ -683,13 +705,16 @@ class NativeUI:
             config = {}
         data = {**config, 'id':ident, 'action':action, 'confirmed':True}
         def send_action():
-            if action in {'open','restart'}:
+            if action == 'open':
                 self.client.ensure_server(login_only=True)
-            return self.client.call('action', data, timeout=190 if action in {'open','restart'} else 40)
+            if action == 'start':
+                current=next((a for a in self.client.call()['accounts'] if a['id']==ident),{})
+                data['url']=detected_product_url(current)
+            return self.client.call('action', data, timeout=190 if action == 'open' else 40)
         self.submit(ident, send_action)
 
     def batch(self,action):
-        if action == 'start': self.save_settings(silent=True)
+        if action == 'start' and not self.save_settings(silent=True, apply=False):return
         if action == 'api_inventory':
             selected=[]
             for ident,a in self.accounts.items():

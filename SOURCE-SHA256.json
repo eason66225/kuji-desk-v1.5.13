@@ -1,13 +1,13 @@
 {
-  "AGENTS.md": "663be5dc5c4b0d69462432c709969e35e6b81dcf43299025019be0c635a7659f",
+  "AGENTS.md": "2d5b579835257e620fae1cf271a3f2845ad1d81bdb97988494a4d280808c31a2",
   "ARCHITECTURE.md": "7a4da375bb8e1b50d9d4eb27f1182b58d0729a487f55df508e527bfe2b06cbbf",
-  "AI_CONTEXT.md": "460001f83feb4628f277a98a4b30b931f83f877c5ffd2d5ace86008c9e2c287f",
+  "AI_CONTEXT.md": "b98cf3473ecd5f46ac21a2c2de67ece45ee62d8dd4fc4bda897f871f2a0c4be3",
   "browser-box-scan/manifest.json": "68d554cda27c89d75fdd64150e50bf854cb12aed570be4f6ced07ebca946799a",
   "browser-box-scan/popup.html": "3e739e033733b47b6840f1469318f50311b50eaeba9e43303957c59d403d4341",
   "browser-box-scan/popup.js": "d714891bd2de684ddd3515c20bcb1bfe3454620a4a95fe74be6ba493435a1d7b",
   "browser-box-scan/scan-page.js": "8c582d828b1afe2390c56e8b6f31e10a648a6206944e027799ce8d3966551cc0",
   "browser-box-scan/worker.js": "8898ef62990336a56e747bf1688545d2e934855b22ac0c6c75e4663aeda5cbd4",
-  "build_exe.py": "005b24e0a1a87200e53f83044cbc39f7960b2cb3547d9818f7af52d67b99beac",
+  "build_exe.py": "1d9dd16c2f2e1f63a7eea409334bd1b78454331203c019f0cb5e6d6d3b4a8507",
   "cloudflare_pause.py": "aa5e67bf3f2b76652fc3c18adb1f1f379bc1b5fac0a9330f71878f65a8b5b830",
   "CODEX_PROGRESS.md": "c6f009a6da1918d410cb83eff143571ba9560672a2fbd37645da8e7a54b7c762",
   "desktop.py": "32aec97ddd9bfc07a3b32187c7b91d3b4c1ed49be079d27f2c255c3effffe788",
@@ -19,7 +19,7 @@
   "manager.py": "57e52f76580284f49419d85fe164d004dc0d5667b257e96fe3304eb861ffbea5",
   "manager.py.bak": "c8e437bece80c67dcdc32851567d80f2428b8bea4f0a6421419719bcd3e35c9d",
   "manager.py.bak2": "c1122b7f1ed034fc11fbfc7a01d7a264ac921e988b04411afc6c7072ab7d1527",
-  "native_ui.py": "d4f8ae9c3c9922b3c91ec742ce907a476f16b796766bcf7f95937b113bd5eba4",
+  "native_ui.py": "a4279b7afea0b2522d30e09ee987d1a551be0a92cdc756428cbcaab210ef05f9",
   "native_ui.py.bak": "f6e907a338b7b679030d3f173a45f497590a77093254d003625b38c5c4f09cd8",
   "notifications.py": "770d95aaec1dc1e015e10db38cf5140452f013f97ad4694477f29fb28941f0cf",
   "probe_queue_api.py": "4291bc1b46f34f6e7901a35c25309b90876c2347423d877a98a740584643d600",
@@ -40,5 +40,6 @@
   "開啟桌面總控.bat": "e4122a179996bac71258f64095f183c305a88e65c6d31079478bb38fd9c487fb",
   "plain_chrome.py": "13684b2f370e62b9ca276b2e93590eb4bd0768e2f2f033dc50012d86af9490fe",
   "test_plain_chrome.py": "36d601ad0c61e848f53a6200257261c39d1b8230f0c8d73025ddfb9499532a67",
-  "test_requeue_background.py": "1a08730c16c7cbe2c06a9a70a7cb725c9a9980f09d9786e242ff2620c5dc6511"
+  "test_requeue_background.py": "1a08730c16c7cbe2c06a9a70a7cb725c9a9980f09d9786e242ff2620c5dc6511",
+  "test_native_product_url.py": "510599300b912f522490598b5daafae71a1be5572887eff98ccd031141d2c704"
 }

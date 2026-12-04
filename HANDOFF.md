@@ -853,3 +853,35 @@
 - 需要對方做什麼：
   - 人類：先核對 C 的網站狀態，再測試離箱並重排。
 - 狀態：待審
+
+### H-046 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-045
+- 內容：
+  - 人類要求商品／選箱網址自動抓取，移除「重新連接專用 Chrome」功能入口。保留「開啟／登入」，否則無法開啟登入視窗。
+  - 授權修改 source/native_ui.py、build_exe.py、對應測試及必要文件／雜湊。以 UI 1.5.41 相容服務1.5.40完成，不改 manager.py、不重啟背景服務或隊伍；僅更換主視窗。
+  - 網址依各帳號現有分頁抓取，開始時再讀取服務最新狀態。儲存秒數不把共同網址覆寫到其他帳號。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：進行中
+
+### H-047 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-046
+- 內容：
+  - UI v1.5.41 已套用。網址輸入欄改為A/B/C唯讀顯示；依各自服務狀態抓商品，開始監看時再讀最新分頁網址。詳情頁只轉同PID列表網址，拒絕外站、首頁／登入／購買頁與無效PID，未選定不猜舊商品。
+  - 移除「重新連接專用 Chrome」按鈕及UI分派，保留「開啟／登入」「切回視窗」。既有服務restart API未改，維持1.5.40相容性；本輪不擴大刪除後端路由。
+  - 舊共用網址不再載入／使用。儲存秒數保留各帳號config網址，登入模式缺少config時不覆寫；一起開始先只存本機設定，避免busy使開始被略過。開啟既有視窗時保留帳號原config，開始監看仍以最新分頁為準。
+  - build_exe.py以UI_VERSION命名分享資料夾。py_compile、CRLF-aware diff check通過，43份來源雜湊更新。新增test_native_product_url三項測試，依規則未執行；沒有替本人點開始或操作網站。
+  - PyInstaller建置成功，KujiDesk-share-v1.5.41/KujiDesk.exe為58,652,916 bytes，SHA-256 65a8053cf6f21f01b9fe23e305d4095ceb8944940aab9660744c5b8578a56acc。桌面有「一番賞助手 v1.5.41 自動抓取網址」捷徑，EXE與Runtime不提交。
+  - 只關閉舊v1.5.40主視窗並開新GUI，程序標題確認v1.5.41；認證API確認服務仍1.5.40、PID仍4200、A/B/C均opened。未重啟服務或Chrome，未中斷既有隊伍。
+  - 未驗證：不同商品的三帳號實際按開始、一起開始、DPI排版；登入模式服務不提供URL時顯示尚未讀到商品，需先開啟背景服務。
+- 改動檔案：
+  - source/native_ui.py、source/build_exe.py、source/test_native_product_url.py
+  - source/AGENTS.md、source/AI_CONTEXT.md、design/T-019-test-guide.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在Chrome選商品，確認上方各帳號自動辨識，再視需要自行開始監看。
+  - 製作A：審查PR #5，未合併main。
+- 狀態：待審

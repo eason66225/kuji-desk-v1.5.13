@@ -1,5 +1,12 @@
 # Kuji 管理程式工作規範
 
+## UI v1.5.41（相容服務1.5.40）
+- 商品網址由 native_ui.detected_product_url 依帳號狀態判定；開始監看前重新取該帳號狀態，不使用共用／舊儲存網址。箱詳情頁轉成同PID選箱網址，拒絕其他來源、登入／付款頁及未選商品。
+- 主視窗網址改唯讀 A/B/C 顯示，移除重新連接專用 Chrome 按鈕；開啟／登入與切回視窗保留。登入模式未提供網址時顯示尚未讀到商品，不猜舊商品。
+- 儲存秒數保留各帳號的原config網址；一起開始只存本機設定後分帳號取網址，避免儲存請求佔用busy讓開始被略過。
+- build_exe 分享資料夾以 native_ui.UI_VERSION 命名，服務相容版本仍為 manager.VERSION。純UI更新只關舊主視窗，不重啟服務或Chrome。
+- 新測試：python -m unittest test_native_product_url（需人類同意才執行）；語法：python -m py_compile native_ui.py build_exe.py test_native_product_url.py。
+
 ## v1.5.40 背景離箱（優先於歷史規則）
 - requeue API 必須單次受理後立即回覆 pending；Account.requeue_task 跨 HTTP 請求去重，鎖內執行原 leave_and_requeue。不因 UI 逾時重送退出。
 - pending 時停用重排與其他衝突動作，可用 stop 取消。取消只停止助手；網站離箱是否成功須本人確認。不得重啟目前服務套用此修正。
