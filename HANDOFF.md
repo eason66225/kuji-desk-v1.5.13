@@ -722,3 +722,195 @@
 - 需要對方做什麼：
   - 人類：是否同意改寫前 5 項（T-004d）。只動 `test_*.py`，不碰程式本體。
 - 狀態：待審
+
+### H-037 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-036
+- 內容：
+  - 人類直接指派「參考 KEN Funbox 後修改並讓本人測試」。本輪授權修改 source/ 的瀏覽器啟動、對應 UI、版本與必要測試／操作文件；新增專用 Chrome helper，更新 SOURCE-SHA256.json。分支 feature/T-019，交 PR 待製作A 審查，不合併 main。
+  - 參考本機 KEN Funbox 的 launchPlainChrome，直接啟動系統 Chrome、各帳號獨立 user-data-dir，再透過 CDP 連線。一番賞保留視窗及頁內請求，不匯出 Cookie、不於登入後關窗。
+  - 以 GitHub main 為基線；舊本機桌面副本不是 Git checkout，不覆寫該副本或 PrintLab 的執行來源。
+  - 目前監看與隊伍保持原狀；僅建置新路徑測試版，實站登入與驗證由人類測試。未取得自動化測試執行同意，不執行回歸或瀏覽器測試。
+- 改動檔案：
+  - HANDOFF.md（本紀錄；預定程式及文件以交付紀錄為準）
+- 狀態：進行中
+
+### H-038 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-037
+- 內容：
+  - v1.5.39 參考 KEN Funbox 的直接啟動 Chrome 流程，各帳號使用 profiles-plain-chrome/A～C；CDP 連線後核對 chrome://version 的 profile_path，拒絕接管其他 Runtime 或日常 Chrome。舊設定檔挑選流程已移除。
+  - 一番賞視窗與原隊伍分頁保留；不搬移 Cookie、不於登入後關窗。每張卡持有自己的 browser；單帳號斷線不清除其他帳號連線。五分頁入場改從該帳號 browser 找子分頁。
+  - py_compile 通過；git diff --check 使用 core.whitespace=cr-at-eol（source/** 在 .gitattributes 保留原始 CRLF）通過。SOURCE-SHA256.json 更新 41 檔。新增三個專用 Chrome 單元測試，依人類規則未執行。
+  - PyInstaller 6.22.3 建置成功。產物：C:/Users/eason/Documents/ChatGPT/一番賞/kuji-desk-repo/KujiDesk-share-v1.5.39/KujiDesk.exe，58,648,640 bytes；SHA-256：8c1c843110072a369c7d2c50e2d586c512ea082f78663fc1e084209184a49ccd。
+  - 首次封裝靜態檢查確認 plain_chrome、manager、native_ui 均在 PYZ；最後補上 UI「重新連接專用 Chrome」文字後重建成功。未宣稱實站或全回歸通過。
+  - 桌面建立「一番賞助手 v1.5.39 測試版」捷徑，顯式傳 --runtime %LOCALAPPDATA%/KujiDesk-T019。啟動前 18766 無監聽，因此開啟測試 GUI；未啟動 Chrome、未登入／排隊、未重啟舊服務。測試資料夾不帶入原帳號任務或 Webhook。
+  - 未驗證：本人登入、Cloudflare 是否通過、三帳號實際隔離、五分頁完整入場、排隊續接及服務重連。19231～19233 被占用時會拒絕錯誤設定檔，需本人處理。仍共用服務埠 18766，不能並行第二個服務。
+- 改動檔案：
+  - source/plain_chrome.py、source/test_plain_chrome.py（新增）
+  - source/manager.py、source/native_ui.py、source/AGENTS.md、source/AI_CONTEXT.md、source/使用說明.md
+  - design/T-019-test-guide.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+  - EXE 與桌面捷徑僅本機交付，不提交 Git；未覆蓋根目錄 v1.5.13 EXE 或 PrintLab 執行來源。
+- 需要對方做什麼：
+  - 人類：使用桌面測試版，先按 A「開啟／登入」，本人完成登入及驗證，再核對 B 的登入隔離。
+  - 製作A：審查 feature/T-019 PR；未合併 main。
+- 狀態：待審
+
+### H-039 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-038
+- 內容：
+  - 已推送 feature/T-019，建立 PR #5：https://github.com/eason66225/kuji-desk-v1.5.13/pull/5 。程式交付 commit c70b888，未合併 main。
+  - 本機程序標題確認為「suto 1 ban kuji · 獨立視窗 v1.5.39」。桌面測試捷徑可供本人開啟／登入；此項僅確認 GUI 存活，不代表登入、Cloudflare 或監看成功。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 需要對方做什麼：
+  - 製作A：審查 PR #5。
+- 狀態：待審
+
+### H-040 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-038、H-039
+- 內容：
+  - 人類回報「測試通過」，並詢問與先前登入方式的差異。此為本人驗收回報；未具體列明三帳號、Cloudflare 挑戰及五分頁是否逐項測過，不擴張為全流程回歸通過。
+  - 舊版連接日常 Chrome 的既有設定檔，須本人啟用遠端偵錯並挑選設定檔；新版直接啟動各帳號專用的系統 Chrome，使用獨立資料夾與本機偵錯埠，省去選擇／授權步驟。
+  - 兩者均使用 Chrome、CDP 與原頁登入狀態；新版不是不使用設定檔，而是由助手管理專用設定檔。不採用 KEN Funbox 的 Cookie 匯出與登入後關窗。
+  - 本次通過無法單獨證明 Cloudflare 放行的原因，亦不保證未來所有驗證皆通過。保留 PR 待製作A 審查，不合併 main。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：待審
+
+### H-041 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：回覆
+- 任務：T-019
+- 引用：H-040
+- 內容：
+  - 人類追問更早的獨立 Chrome 版本。查核 commit 3897e8a（v1.5.20）source/manager.py，當時用 launch_persistent_context(channel='chrome', headless=False, no_viewport=True)，且 shutdown 會 context.close；source/AGENTS.md 亦記錄 v1.5.23 使用相同持久設定檔啟動架構，v1.5.24 起改接管既有 Chrome。
+  - 更早版與 v1.5.39 都是系統 Chrome＋專用持久設定檔，差別在 Playwright 直接啟動與管理，對比 subprocess 啟動少量指定參數後 CDP 連接。新版不是只換介面，也不是改用另一套瀏覽器。
+  - Playwright 的預設啟動參數與直接啟動不同；尚未對舊版／新版在同條件下量測，不能斷言某一參數就是驗證成功原因。此輪未操作瀏覽器、未執行測試。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：待審
+
+### H-042 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-041
+- 內容：
+  - 人類提供 requeue HTTP 等候逾時畫面，並直接要求修復「離箱並重排功能失效」。授權修改 source/manager.py、native_ui.py、相關測試與交接／操作文件，升版並建置；維持原監看與隊伍，不重送真實操作，不自行執行測試。
+  - 查核介面同步等候40秒，但離箱含鎖等候、讀頁、網站確認與返回流程，可能更久。另查明 read_detail 會在返回列表後仍沿用30秒內舊順位，造成付款逾時接續判斷「仍有有效隊伍」。本機 C 紀錄確有此訊息；不能將其當成截圖逾時的唯一原因。
+  - 準備改成單次背景離箱任務、立即回覆已受理、可停止並防重送；新頁不沿用舊順位。僅準備新版，不重啟目前 v1.5.39 服務。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：進行中
+
+### H-043 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-042
+- 內容：
+  - 準備 v1.5.40：手動 requeue API 在鎖外單次建立背景任務，立即回 pending；重複請求沿用原任務。鎖內停止舊 observer 後執行原有網站退出與確認流程；背景執行期間停用重排，可由 stop 取消。取消回 uncertain，不聲稱網站離箱結果。
+  - 增加受理、背景開始、讀頁與單次退出紀錄。初始 read_detail 等候15秒，避免無期限讀頁；網站已輪到且沒有退出入口時仍依原機制等待網站釋放。
+  - 修正順位快取僅可套用 matches_target 的詳情頁，列表不能繼承舊順位。這解決紀錄中返回列表卻判為仍有有效隊伍的已知原因；未將其宣稱為截圖40秒逾時的唯一原因。
+  - py_compile 與 CRLF-aware git diff --check 通過，42份來源雜湊更新；新增三項 test_requeue_background 測試（單次受理、防止鎖等待時重送、停止與舊順位），未取得同意不執行。
+  - PyInstaller 建置成功，產物 KujiDesk-share-v1.5.40/KujiDesk.exe，58,650,867 bytes，SHA-256 81f89dfb6d4f74f565c2f00470f66961eab7cf93d3e7aa03e352037383b934c7。EXE 不提交 Git。
+  - 桌面已建立「一番賞助手 v1.5.40 離箱修正版」捷徑，沿用 KujiDesk-T019 Runtime 保留專用登入。
+  - 已認證唯讀查核目前執行 v1.5.39；當時 A/B waiting、C watching，因此未切換服務、未重送離箱、未操作網站或 Chrome。新人機驗證、停止後網站結果與實際退出接續尚未驗證。
+- 改動檔案：
+  - source/manager.py、source/native_ui.py、source/test_requeue_background.py
+  - source/AGENTS.md、source/AI_CONTEXT.md、design/T-019-test-guide.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：待原隊伍／監看可中斷後，關閉舊主視窗、開 v1.5.40 捷徑，按重新啟動服務再測試。
+  - 製作A：於 PR #5 審查新增修正，未合併 main。
+- 狀態：待審
+
+### H-044 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-043
+- 內容：
+  - 人類明確回覆「可重啟」，授權本輪切換 v1.5.40。使用原 KujiDesk-T019 Runtime，透過認證控制 API 正常關閉舊服務，再啟動新版 EXE；不殺 Chrome、不重送排隊或離箱。
+  - 新版先以 login-only 啟動，重新接回原專用 Chrome 供本人確認；實際離箱操作仍由本人測試。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：進行中
+
+### H-045 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-044
+- 內容：
+  - 依本輪明確授權，以認證 shutdown 正常停止 v1.5.39，確認18766已無監聽後，由 v1.5.40 EXE 啟動服務。關閉舊版 GUI 主視窗、開啟新版 GUI，標題已核對為 v1.5.40。
+  - 新服務啟動參數包含 login-only；後續查核實際已為 loginOnly=false，因此以當前正常服務模式重新接回 A/B/C 原 Chrome。未為了符合初始計畫再次停服或覆蓋目前模式。
+  - 三個 open 動作均回 opened=true。已認證狀態最終確認 version=1.5.40、A/B waiting、C uncertain，三帳號 requeuePending=false。A/B 已由原有頁面狀態恢復隊伍觀察；C 仍需本人確認。
+  - 保留原 Runtime、專用設定檔與 Chrome；本輪沒有手動呼叫 requeue/start/付款，也未啟動回歸測試。新版離箱流程尚待本人實測，不能把服務升版視為該功能實站驗證通過。
+- 改動檔案：
+  - HANDOFF.md（本紀錄；服務與GUI已切換，程式碼未再修改）
+- 需要對方做什麼：
+  - 人類：先核對 C 的網站狀態，再測試離箱並重排。
+- 狀態：待審
+
+### H-046 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-045
+- 內容：
+  - 人類要求商品／選箱網址自動抓取，移除「重新連接專用 Chrome」功能入口。保留「開啟／登入」，否則無法開啟登入視窗。
+  - 授權修改 source/native_ui.py、build_exe.py、對應測試及必要文件／雜湊。以 UI 1.5.41 相容服務1.5.40完成，不改 manager.py、不重啟背景服務或隊伍；僅更換主視窗。
+  - 網址依各帳號現有分頁抓取，開始時再讀取服務最新狀態。儲存秒數不把共同網址覆寫到其他帳號。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：進行中
+
+### H-047 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-046
+- 內容：
+  - UI v1.5.41 已套用。網址輸入欄改為A/B/C唯讀顯示；依各自服務狀態抓商品，開始監看時再讀最新分頁網址。詳情頁只轉同PID列表網址，拒絕外站、首頁／登入／購買頁與無效PID，未選定不猜舊商品。
+  - 移除「重新連接專用 Chrome」按鈕及UI分派，保留「開啟／登入」「切回視窗」。既有服務restart API未改，維持1.5.40相容性；本輪不擴大刪除後端路由。
+  - 舊共用網址不再載入／使用。儲存秒數保留各帳號config網址，登入模式缺少config時不覆寫；一起開始先只存本機設定，避免busy使開始被略過。開啟既有視窗時保留帳號原config，開始監看仍以最新分頁為準。
+  - build_exe.py以UI_VERSION命名分享資料夾。py_compile、CRLF-aware diff check通過，43份來源雜湊更新。新增test_native_product_url三項測試，依規則未執行；沒有替本人點開始或操作網站。
+  - PyInstaller建置成功，KujiDesk-share-v1.5.41/KujiDesk.exe為58,652,916 bytes，SHA-256 65a8053cf6f21f01b9fe23e305d4095ceb8944940aab9660744c5b8578a56acc。桌面有「一番賞助手 v1.5.41 自動抓取網址」捷徑，EXE與Runtime不提交。
+  - 只關閉舊v1.5.40主視窗並開新GUI，程序標題確認v1.5.41；認證API確認服務仍1.5.40、PID仍4200、A/B/C均opened。未重啟服務或Chrome，未中斷既有隊伍。
+  - 未驗證：不同商品的三帳號實際按開始、一起開始、DPI排版；登入模式服務不提供URL時顯示尚未讀到商品，需先開啟背景服務。
+- 改動檔案：
+  - source/native_ui.py、source/build_exe.py、source/test_native_product_url.py
+  - source/AGENTS.md、source/AI_CONTEXT.md、design/T-019-test-guide.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在Chrome選商品，確認上方各帳號自動辨識，再視需要自行開始監看。
+  - 製作A：審查PR #5，未合併main。
+- 狀態：待審
+
+### H-048 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-047
+- 內容：
+  - 人類要求隱藏選箱網址，帳號卡下方按鈕不要空一格；採最小排版調整，不為填空增加新功能。
+  - 授權修改source/native_ui.py及必要文件／雜湊。UI升1.5.42、服務仍1.5.40，只換GUI；網址自動抓取保留，「修改帳號名稱」跨兩欄，設定區左側改放原有三個勾選項。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：進行中
+
+### H-049 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-048
+- 內容：
+  - UI v1.5.42已套用：刪除網址顯示及其StringVar／輪詢組字，自動抓取函式及開始前依帳號讀取最新網址保留。設定區左側三個既有勾選項上移，釋放原網址空間。
+  - 帳號卡最後一列「修改帳號名稱」橫跨兩欄；單一按鈕列自動跨兩欄，不增加新功能。
+  - py_compile與CRLF-aware diff check通過，43份來源雜湊更新；純排版未新增／執行測試。Windows不同DPI下的尺寸仍待本人目視確認。
+  - PyInstaller建置成功。KujiDesk-share-v1.5.42/KujiDesk.exe為58,652,403 bytes；SHA-256 abebc2225f7f552f6b3018c70ac0765121879369b50288b3f0aebb0ae3265878。桌面有「一番賞助手 v1.5.42 精簡介面」捷徑，EXE不提交。
+  - 僅關閉舊v1.5.41主視窗並開新GUI；程序標題確認v1.5.42，背景服務PID前後仍4200。沒有重啟服務、關Chrome或操作網站隊伍。
+- 改動檔案：
+  - source/native_ui.py、source/AGENTS.md、source/AI_CONTEXT.md
+  - design/T-019-test-guide.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：目視確認設定區與按鈕排列。
+  - 製作A：審查PR #5，未合併main。
+- 狀態：待審

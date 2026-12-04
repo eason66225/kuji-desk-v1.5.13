@@ -1,5 +1,27 @@
 # Kuji Desk AI 接手摘要
 
+## 2026-12-04 UI v1.5.42（服務維持1.5.40）
+- 依人類要求隱藏商品／選箱網址，自動抓取邏輯保留；「修改帳號名稱」按鈕跨整列，不再右側空一格。設定區三個原勾選項上移補原網址位置。
+- 只換GUI，不重啟服務或Chrome；語法／打包與套用結果見根目錄HANDOFF H-048起。
+
+## 2026-12-04 UI v1.5.41（服務維持1.5.40）
+- 依人類要求移除共用網址輸入與「重新連接專用 Chrome」按鈕。商品網址依A/B/C服務狀態各自顯示，開始時重讀最新狀態；不沿用舊儲存網址。首頁／登入／付款頁不能當成選定商品。
+- 只換GUI即可套用；不重啟服務，不改網站分頁。開啟／登入與切回視窗保留。
+- 分享輸出改以 UI_VERSION 命名，新版為 KujiDesk-share-v1.5.41。語法與打包結果見根目錄HANDOFF；自動化測試未執行。
+
+## 2026-12-04 v1.5.40 離箱修正（待本人切換與測試）
+- requeue 改單次背景任務，立即回覆受理；等待／執行時防重送，可停止。各步驟補紀錄，初始讀頁上限15秒。
+- read_detail 不在返回列表後沿用舊順位，避免誤報仍有有效隊伍。
+- 已有 v1.5.39 的 A/B 排隊與 C 監看，禁止自動重啟。新版使用同一 KujiDesk-T019 Runtime 保留專用登入；待本人確認可切換。
+- 新增 test_requeue_background.py，未取得同意不執行。根目錄 HANDOFF H-042 起追蹤。
+
+## 2026-12-04 T-019 測試版 v1.5.39（優先於下方歷史狀態）
+- GitHub feature/T-019：參考 KEN Funbox 的 plain Chrome 登入方式。plain_chrome.py 直接啟動系統 Chrome，使用 Runtime/profiles-plain-chrome/A～C 與 19231～19233，再透過 CDP 連線。
+- GUI 改「開啟／登入」，不再選取日常 Chrome 設定檔。登入由本人處理；視窗與隊伍分頁保留，不匯出 Cookie。
+- 測試 Runtime 為 %LOCALAPPDATA%/KujiDesk-T019，桌面測試捷徑顯式傳 --runtime。原來源、原服務及原 Chrome 不切換；服務仍使用 18766，不能與舊服務並行。
+- 實站、Cloudflare、三帳號隔離及五分頁流程待本人測試；新增 test_plain_chrome.py，未執行自動化測試。交付與建置結果以根目錄 HANDOFF.md 的 T-019 紀錄為準。
+- 使用 PrintLab/Runtime/kuji-manager/venv/Scripts/python.exe 進行 py_compile 與 build_exe.py --share。
+
 更新：2026-11-26。先讀本檔及 AGENTS.md；架構查 ARCHITECTURE.md，操作查 使用說明.md，歷史決策才讀 HANDOFF.md。
 
 ## 版本與套用狀態

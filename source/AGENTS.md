@@ -1,5 +1,28 @@
 # Kuji 管理程式工作規範
 
+## UI v1.5.42（相容服務1.5.40）
+- 網址只在開始監看時自動取該帳號最新狀態，不在主視窗顯示。設定區左側放三個既有勾選項；帳號卡單一按鈕列跨兩欄，不新增填空功能。純排版調整不新增／執行測試，只做py_compile與打包；只換GUI，不重啟服務。
+
+## UI v1.5.41（相容服務1.5.40）
+- 商品網址由 native_ui.detected_product_url 依帳號狀態判定；開始監看前重新取該帳號狀態，不使用共用／舊儲存網址。箱詳情頁轉成同PID選箱網址，拒絕其他來源、登入／付款頁及未選商品。
+- 主視窗網址改唯讀 A/B/C 顯示，移除重新連接專用 Chrome 按鈕；開啟／登入與切回視窗保留。登入模式未提供網址時顯示尚未讀到商品，不猜舊商品。
+- 儲存秒數保留各帳號的原config網址；一起開始只存本機設定後分帳號取網址，避免儲存請求佔用busy讓開始被略過。
+- build_exe 分享資料夾以 native_ui.UI_VERSION 命名，服務相容版本仍為 manager.VERSION。純UI更新只關舊主視窗，不重啟服務或Chrome。
+- 新測試：python -m unittest test_native_product_url（需人類同意才執行）；語法：python -m py_compile native_ui.py build_exe.py test_native_product_url.py。
+
+## v1.5.40 背景離箱（優先於歷史規則）
+- requeue API 必須單次受理後立即回覆 pending；Account.requeue_task 跨 HTTP 請求去重，鎖內執行原 leave_and_requeue。不因 UI 逾時重送退出。
+- pending 時停用重排與其他衝突動作，可用 stop 取消。取消只停止助手；網站離箱是否成功須本人確認。不得重啟目前服務套用此修正。
+- read_detail 的30秒順位快取只套用於 matches_target 的詳情頁；返回列表或其他箱不得套用舊順位。
+- 新測試入口：python -m unittest test_requeue_background；仍須本人同意才執行。可先 py_compile，再 build_exe.py --share 產生獨立版本。
+
+## v1.5.39 專用 Chrome（T-019，優先於下方歷史啟動規則）
+- 參考 KEN Funbox：plain_chrome.py 以 subprocess 直接啟動系統 Chrome，再用 CDP 連線；不使用 launch_persistent_context，不加自動化隱藏腳本。
+- Runtime/profiles-plain-chrome/A、B、C 分離登入；本機偵錯埠 19231～19233。連線後以 chrome://version 確認設定檔，不接管其他 Runtime 或日常 Chrome；原網站分頁不得導航或關閉。
+- 登入與真人驗證由本人處理。不匯出 Cookie，不於登入後關窗；五分頁入場只使用此帳號的 browser，保留原有驗證暫停及頁內 fetch。
+- 新測試：python -m unittest test_plain_chrome；執行前仍須人類同意。語法檢查：python -m py_compile plain_chrome.py manager.py native_ui.py。打包：python build_exe.py --share。
+- 本輪使用專案既有 PrintLab/Runtime/kuji-manager/venv/Scripts/python.exe 建置，輸出依 manager.VERSION 決定；不更換正在執行的服務。
+
 ## 現版優先（來源 v1.5.37）
 
 v1.5.36 一般 uncertain DC 通知需同箱同原因穩定15秒；去重依帳號／商品／箱號，不依每次重排的 startedAt。復原即取消待發；repeat_enabled 仍控制持續異常的重複提醒。Cloudflare、ready、售完不受15秒延遲影響。可只更新通知程序，相容目前服務30；不可因此擅自套用待批准的服務35。

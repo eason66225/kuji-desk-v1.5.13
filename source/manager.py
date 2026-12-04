@@ -46,11 +46,12 @@ from details import parse_detail_text, parse_detail_html, READ_DETAIL
 from notifications import spawn_notifier
 from cloudflare_pause import requires_cloudflare_verification
 from service_runtime import bind_listener, remember_runtime
+from plain_chrome import connect_account_chrome
 
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.38'
+VERSION = '1.5.40'
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -184,6 +185,8 @@ class Account:
         self.label = f'帳號 {ident}'
         self.chrome_profile_directory = None
         self.profile_context_id = None
+        self.browser = None
+        self.requeue_task = None
         self.context = self.page = self.task = None
         self.http_session: 'aiohttp.ClientSession | None' = None
         self.user_id: 'str | None' = None
@@ -250,7 +253,7 @@ class Account:
                     'phaseLabel':'僅供登入' if opened else LABELS[phase], 'opened':opened,
                     'note':self.note if opened and self.phase == 'idle' else '背景服務已關閉，可手動登入獨立視窗。',
                     'events':self.events[-500:]}
-        if opened and not self.cloudflare_paused and self.phase == 'uncertain' and (not self.task or self.task.done()) and not getattr(self, '_healing', False):
+        if opened and not self.cloudflare_paused and not (self.requeue_task and not self.requeue_task.done()) and self.phase == 'uncertain' and (not self.task or self.task.done()) and not getattr(self, '_healing', False):
             self._healing = True
             asyncio.create_task(self._auto_heal_uncertain())
         if (opened and self.phase=='idle' and self.entry_pending and not self.lock.locked()
@@ -260,7 +263,8 @@ class Account:
                 'note':self.note, 'opened':opened, 'hasSession':has_session,
                 'target':self.target, 'queueNo':self.queue_no,
                 'metrics':self.metrics, 'inventory':self.inventory, 'queueAhead':self.queue_ahead, 'soldOut':self.queue_reason == 'SoldOut' or (self.inventory.get('remaining') == 0 if self.inventory else False),
-                'canRequeue':opened and self.phase in {'idle','waiting','ready','uncertain'},
+                'requeuePending':bool(self.requeue_task and not self.requeue_task.done()),
+                'canRequeue':opened and not (self.requeue_task and not self.requeue_task.done()) and self.phase in {'idle','waiting','ready','uncertain'},
                 'canRestart':True,
                 'canInspect':opened and self.phase not in {'opening','submitting','leaving'},
                 'canRefresh':opened and not self.cloudflare_paused and self.phase not in {'watching','opening','submitting','leaving'}
@@ -268,7 +272,7 @@ class Account:
                 'events':self.events[-500:], 'config':self.config,
                 'nextCheckAt':self.next_check, 'url':self.page.url if opened else None,
                 'canStart':(has_session or opened) and self.phase in {'idle','closed'},
-                'canStop':self.phase in {'watching','recovering'} or self.entry_pending, 'canReset':self.phase in {'uncertain','ready','waiting'}, 'entryPassedAt':self.entry_passed_at}
+                'canStop':self.phase in {'watching','recovering'} or self.entry_pending or bool(self.requeue_task and not self.requeue_task.done()), 'canReset':self.phase in {'uncertain','ready','waiting'}, 'entryPassedAt':self.entry_passed_at}
 
 
 
@@ -276,86 +280,11 @@ class Account:
         # The attached browser owns authentication and all website requests.
         return
 
-    async def pick_chrome_page(self, browser, choose=False, directory=None):
-        if self.manager.picker_lock.locked():
-            raise ValueError('另一張帳號卡片正在綁定，請稍候。')
-        directory = directory or (None if choose else self.chrome_profile_directory)
-        if not isinstance(directory, str) or not directory or '/' in directory or '\\' in directory or directory in {'.','..'}:
-            raise ValueError('請先在主視窗選擇並確認 Chrome 設定檔。')
-        async with self.manager.picker_lock:
-            self.note = '正在辨識已開啟 Chrome 視窗的設定檔。'
-            self.event(self.note)
-            candidates = {}
-            for context in browser.contexts:
-                for page in list(context.pages):
-                    if page.is_closed():
-                        continue
-                    session = await context.new_cdp_session(page)
-                    try:
-                        info = (await session.send('Target.getTargetInfo'))['targetInfo']
-                    except PlaywrightError:
-                        if page.is_closed():
-                            continue
-                        raise
-                    finally:
-                        await session.detach()
-                    profile_id = info.get('browserContextId')
-                    if profile_id and profile_id not in candidates:
-                        candidates[profile_id] = (context,page)
-            selected = None
-            for profile_id, (context,page) in candidates.items():
-                known = self.manager.profile_directories.get(profile_id)
-                if known is None:
-                    probe = await self.new_entry_page(parent_page=page, parent_context=context,
-                                                      expected_profile=profile_id)
-                    try:
-                        await probe.goto('chrome://version/', wait_until='domcontentloaded', timeout=10000)
-                        profile_path = (await probe.locator('#profile_path').inner_text(timeout=5000)).strip()
-                        known = Path(profile_path).name
-                        self.manager.profile_directories[profile_id] = known
-                    finally:
-                        await probe.close()
-                if known == directory:
-                    selected = profile_id, context, page
-                    break
-            if selected is None:
-                raise ValueError('未找到所選設定檔的可連接視窗。請先開啟該 Chrome 設定檔的一番賞分頁，並允許遠端偵錯。')
-            profile_id, context, page = selected
-            if any(a is not self and (a.profile_context_id == profile_id or a.chrome_profile_directory == directory)
-                   for a in self.manager.accounts.values()):
-                raise ValueError('這個設定檔已綁定另一張帳號卡片。')
-            site_pages = []
-            for candidate_context in browser.contexts:
-                for candidate in list(candidate_context.pages):
-                    if candidate.is_closed() or urlparse(candidate.url).netloc != 'on-line.1kuji.com':
-                        continue
-                    session = await candidate_context.new_cdp_session(candidate)
-                    try:
-                        info = (await session.send('Target.getTargetInfo'))['targetInfo']
-                    finally:
-                        await session.detach()
-                    if info.get('browserContextId') == profile_id:
-                        site_pages.append((candidate_context,candidate))
-            if len(site_pages) > 1:
-                raise ValueError('此設定檔有多個一番賞分頁，請保留要交給助手的一頁再綁定。')
-            if site_pages:
-                context, page = site_pages[0]
-            else:
-                page = await self.new_entry_page(parent_page=page, parent_context=context,
-                                                 expected_profile=profile_id)
-                await page.goto(ORIGIN, wait_until='commit', timeout=30000)
-            session = await context.new_cdp_session(page)
-            try:
-                window = await session.send('Browser.getWindowForTarget')
-            finally:
-                await session.detach()
-            self.chrome_profile_directory = directory
-            return window['windowId'], profile_id, context, page
 
     async def open(self, data):
-        browser = self.manager.attached_browser
+        browser = getattr(self, 'browser', None)
         if browser is not None and not browser.is_connected():
-            self.manager.browser_disconnected(browser)
+            self.on_browser_disconnected(browser)
         if self.page and not self.page.is_closed() and not data.get('chooseProfile'):
             try:
                 await asyncio.wait_for(self.focus_window(), timeout=8)
@@ -367,22 +296,15 @@ class Account:
                     self.page.remove_listener('websocket', self.watch_socket)
                     self.page = None
         config = None if self.manager.login_only else validate_config(data)
-        async with self.manager.browser_lock:
-            browser = self.manager.attached_browser
-            if browser is None or not browser.is_connected():
-                self.note = '正在連接 Chrome，請查看 Chrome 的允許連線提示（最多等待60秒）。'
-                self.event(self.note)
-                self.persist()
-                try:
-                    browser = await self.manager.playwright.chromium.connect_over_cdp('chrome', timeout=60000)
-                except PlaywrightError as error:
-                    self.note = 'Chrome 連線未完成。請確認遠端偵錯已啟用，並在 Chrome 按允許後重新連接。'
-                    self.event(self.note+' 錯誤類型：'+type(error).__name__)
-                    self.persist()
-                    raise ValueError(self.note) from error
-                self.manager.attached_browser = browser
-                browser.on('disconnected', lambda *_: self.manager.browser_disconnected(browser))
-        window_id, profile_id, context, page = await self.pick_chrome_page(browser, choose=bool(data.get('chooseProfile')), directory=data.get('profileDirectory'))
+        browser, context, page = await connect_account_chrome(self.manager.playwright, self.manager.runtime, self.id)
+        self.browser = browser
+        browser.on('disconnected', lambda *_: self.on_browser_disconnected(browser))
+        session = await context.new_cdp_session(page)
+        try:
+            profile_id = (await session.send('Target.getTargetInfo'))['targetInfo'].get('browserContextId')
+        finally:
+            await session.detach()
+        self.chrome_profile_directory = self.id
         if self.context and hasattr(self, 'context_close_callback'):
             self.context.remove_listener('close', self.context_close_callback)
         if self.page:
@@ -400,10 +322,25 @@ class Account:
             self.config = config
         if self.phase == 'closed':
             self.phase = 'idle'
-        self.note = '已綁定 Chrome 設定檔 '+self.chrome_profile_directory+'，可切回視窗確認登入。'
+        self.note = '已開啟帳號 '+self.id+' 的專用 Chrome，請在視窗內手動登入與完成驗證。'
         self.persist()
         self.event(self.note)
         await page.bring_to_front()
+
+    def on_browser_disconnected(self, browser):
+        if getattr(self, 'browser', None) is not browser:
+            return
+        self.browser = None
+        self.cancel.set()
+        for task in (self.task, self.soldout_task):
+            if task and not task.done():
+                task.cancel()
+        self.entry_pending = False
+        self.context = self.page = None
+        self.phase = 'uncertain' if self.target else 'closed'
+        self.note = '專用 Chrome 連線中斷，請重新開啟／登入並確認網站隊伍。'
+        self.persist()
+        self.event(self.note)
 
     async def focus_window(self):
         if not self.page or self.page.is_closed():
@@ -546,7 +483,7 @@ class Account:
             if not opened.get('result', {}).get('value'):
                 raise ValueError('Chrome 未能開啟入場分頁。')
             for _ in range(50):
-                for context in self.manager.attached_browser.contexts:
+                for context in (getattr(self, 'browser', None) or self.manager.attached_browser).contexts:
                     for page in context.pages:
                         if page.url != marker:
                             continue
@@ -966,7 +903,7 @@ class Account:
     async def restart_account(self, data):
         await self.cancel_observer()
         await self.open({**data, 'chooseProfile':True})
-        self.event('已選擇並綁定 Chrome 設定檔，請確認帳號與商品。')
+        self.event('已連接此帳號的專用 Chrome，請確認帳號與商品。')
 
     async def hunt(self):
         try:
@@ -1221,7 +1158,7 @@ class Account:
             if not self.inventory or self.inventory.get('source') != 'api':
                 self.inventory = {k:v for k,v in info.items() if k != 'ahead'}
                 self.inventory['readAt'] = now()
-        signal['ahead'] = (self.queue_ahead if now()-self.metrics.get('queueApiAt', 0) < 30000
+        signal['ahead'] = (self.queue_ahead if self.matches_target() and urlparse(signal.get('url', self.page.url)).path == DETAIL_PATH and now()-self.metrics.get('queueApiAt', 0) < 30000
                            else info['ahead'])
         return signal
 
@@ -1394,6 +1331,39 @@ class Account:
             self.persist()
             self.event(self.note)
 
+    def begin_requeue(self):
+        if self.requeue_task and not self.requeue_task.done():
+            return
+        if self.phase not in {'idle','waiting','ready','uncertain'} or not self.page or self.page.is_closed():
+            raise ValueError('請先停止監看，或等候正在送出的操作完成。')
+        self.note = '已受理離箱並重排，背景處理中；請勿重複操作，可按停止取消。'
+        self.event(self.note)
+        self.requeue_task = asyncio.create_task(self.run_requeue())
+
+    async def run_requeue(self):
+        try:
+            async with self.lock:
+                self.event('開始背景離箱流程')
+                await self.cancel_observer()
+                await self.leave_and_requeue()
+        except asyncio.CancelledError:
+            self.phase, self.note = 'uncertain', '已停止離箱流程，網站結果仍須本人確認，不會自動重送。'
+            self.persist()
+            self.event(self.note)
+            raise
+        except CloudflarePaused:
+            return
+        except Exception as error:
+            self.phase, self.note = 'uncertain', '背景離箱未完成：'+str(error)[:220]
+            self.persist()
+            self.event(self.note)
+
+    async def cancel_requeue(self):
+        task = self.requeue_task
+        if task and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def leave_and_requeue(self):
         if self.phase in {'watching','opening','submitting','leaving'} or not self.page or self.page.is_closed():
             raise ValueError('請先停止監看，或等候正在送出的操作完成。')
@@ -1407,7 +1377,8 @@ class Account:
         # Explicit recovery follows the actual page, not a stale recorded box ID.
         exit_button = self.page.locator('[id$="_lbExitQueue"]')
         has_exit = await exit_button.count() == 1 and await exit_button.is_visible()
-        signal = await self.read_detail()
+        self.event('正在確認目前箱頁與網站退出入口')
+        signal = await asyncio.wait_for(self.read_detail(), timeout=15)
         if current.path == DETAIL_PATH and not has_exit and signal.get('ready'):
             await self.cancel_observer()
             self.cancel = asyncio.Event()
@@ -1427,6 +1398,7 @@ class Account:
         self.persist()
         try:
             if has_exit:
+                self.event('點擊網站退出入口（僅一次）')
                 await exit_button.click(timeout=8000, no_wait_after=True)
                 dialog = self.page.locator('#customConfirm')
                 await dialog.wait_for(state='visible', timeout=8000)
@@ -1536,6 +1508,7 @@ class Manager:
         for a in self.accounts.values():
             a.cancel.set()
         pending = [a.soldout_task for a in self.accounts.values() if a.soldout_task and not a.soldout_task.done()]
+        pending += [a.requeue_task for a in self.accounts.values() if a.requeue_task and not a.requeue_task.done()]
         for task in pending:task.cancel()
         if pending:await asyncio.gather(*pending,return_exceptions=True)
         tasks = [a.task for a in self.accounts.values() if a.task]
@@ -1589,6 +1562,16 @@ def create_app(manager):
         if ident not in manager.accounts:
             raise ValueError('帳號無效。')
         a = manager.accounts[ident]
+        if command == 'requeue':
+            if data.get('confirmed') is not True:
+                raise ValueError('請確認放棄目前隊伍並重新監看。')
+            a.begin_requeue()
+            return web.json_response({'ok':True,'pending':True,'account':a.state()})
+        if command == 'stop' and a.requeue_task and not a.requeue_task.done():
+            await a.cancel_requeue()
+            return web.json_response({'ok':True,'account':a.state()})
+        if a.requeue_task and not a.requeue_task.done() and command not in {'focus','label'}:
+            raise ValueError('離箱流程仍在處理，請等候完成或按停止；不會重送。')
         # Entry recovery holds the account lock while waiting on the website.
         if command == 'open' and a.page and not a.page.is_closed() and a.phase == 'recovering':
             try:
@@ -1613,10 +1596,6 @@ def create_app(manager):
                 await a.navigate_list(data)
             elif command == 'stop':
                 await a.stop()
-            elif command == 'requeue':
-                if data.get('confirmed') is not True:
-                    raise ValueError('請確認放棄目前隊伍並重新監看。')
-                await a.leave_and_requeue()
             elif command == 'inspect':
                 await a.inspect_current()
             elif command == 'restart':
