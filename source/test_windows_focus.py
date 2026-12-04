@@ -3,7 +3,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from windows_focus import find_account_window, activate_account_window
+from windows_focus import (find_account_window, activate_account_window, window_below,
+    should_minimize, minimize_account_window)
 
 
 class WindowsFocusTests(unittest.TestCase):
@@ -65,3 +66,51 @@ class WindowsFocusTests(unittest.TestCase):
         api = self.api(foreground=999)
         with patch('windows_focus.user32', return_value=api), self.assertRaises(ValueError):
             activate_account_window({'hwnd':101, 'pid':42})
+
+
+class ToggleTests(unittest.TestCase):
+    def zorder(self, order, owners, iconic=(), owned=(), exstyle=None, cloaked=()):
+        api = Mock()
+        api.GetWindow.side_effect = lambda hwnd, cmd: (owned and hwnd in owned and 7) if cmd == 4 else (
+            order[order.index(hwnd)+1] if order.index(hwnd)+1 < len(order) else None)
+        api.GetWindowThreadProcessId.side_effect = lambda hwnd, ptr:setattr(ptr._obj, 'value', owners[hwnd])
+        api.IsWindowVisible.return_value = True
+        api.IsIconic.side_effect = lambda hwnd: hwnd in iconic
+        api.GetWindowTextLengthW.return_value = 5
+        api.GetWindowLongW.side_effect = lambda hwnd, index: (exstyle or {}).get(hwnd, 0)
+        return api, (lambda hwnd: hwnd in cloaked)
+
+    def test_window_below_skips_own_owned_tool_and_cloaked_windows(self):
+        order = [1, 2, 3, 4, 5, 6, 101]
+        owners = {1:7, 2:7, 3:50, 4:51, 5:52, 6:53, 101:42}
+        api, cloaked = self.zorder(order, owners, iconic=(5,), owned=(3,), exstyle={4:0x80}, cloaked=(6,))
+        self.assertEqual(window_below(api, 1, cloaked), 101)
+        api, cloaked = self.zorder([1, 2], {1:7, 2:7})
+        self.assertIsNone(window_below(api, 1, cloaked))
+
+    def test_toggle_minimizes_only_when_click_raised_helper_over_this_chrome(self):
+        window = {'hwnd':101, 'pid':42}
+        api = Mock(IsIconic=Mock(return_value=False))
+        with patch('windows_focus.user32', return_value=api), patch('windows_focus.window_below', return_value=101):
+            self.assertTrue(should_minimize(window, 1, True))
+            self.assertFalse(should_minimize(window, 1, False))
+            self.assertFalse(should_minimize(window, 0, True))
+        with patch('windows_focus.user32', return_value=api), patch('windows_focus.window_below', return_value=202):
+            self.assertFalse(should_minimize(window, 1, True))
+        api.IsIconic.return_value = True
+        with patch('windows_focus.user32', return_value=api), patch('windows_focus.window_below', return_value=101):
+            self.assertFalse(should_minimize(window, 1, True))
+
+    def test_minimize_checks_owner(self):
+        api = WindowsFocusTests.api(None)
+        with patch('windows_focus.user32', return_value=api):
+            minimize_account_window({'hwnd':101, 'pid':42})
+        api.ShowWindow.assert_called_once_with(101, 6)
+        api = WindowsFocusTests.api(None, owner=99)
+        with patch('windows_focus.user32', return_value=api), self.assertRaises(ValueError):
+            minimize_account_window({'hwnd':101, 'pid':42})
+        api.ShowWindow.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

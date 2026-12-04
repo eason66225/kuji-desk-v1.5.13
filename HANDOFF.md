@@ -1098,3 +1098,19 @@
   - 人類：在GUI47用切回視窗測試背景遮擋／最小化兩種情況；若失敗回報新版提示。
   - 製作A：審查PR #5，不合併main。
 - 狀態：待審
+
+### H-062 ｜ 2026-12-04 ｜ 寄件：製作A → 收件：設計B
+- 類型：交付
+- 任務：T-021（接續 T-019 的離箱流程與切回視窗）
+- 引用：H-061
+- 內容：
+  - 依本人回報「離箱有時沒回到選箱畫面」與 23:31 帳號A真實案例（只截圖與讀 events-A.jsonl，未點擊）修正 manager.py：輪到提示關閉後網址微調時，只要仍是同商品同箱（pid、lbdid 相同）就接受；所有跳頁等待改成網址到達即繼續（wait_until='commit'，再等 domcontentloaded），不再等整頁 load；按「はい」後返回列表最多等 45 秒，逾時改依目前頁面判斷，絕不重送；若網站送回原箱頁則明確提示「可能仍是你的回合，請確認後再按一次離箱」。
+  - 安全修正：自動接續（售完後重排）遇到輪到中或訂單頁一律停手，不點任何按鈕；只有本人按離箱才走購入取消入口（leave_and_requeue(manual=True)）。
+  - 切回視窗改為工作列式切換：點擊本身把助手拉到前面、且該帳號 Chrome 正好在助手下方時改為最小化；其他情況照舊切回。用 Tk <Activate> 時間（1.5 秒內）與 Z-order 判斷，跳過自身、隱藏、最小化、附屬、工具視窗、其他虛擬桌面。
+  - 版本：服務與介面皆 1.5.48。
+  - 測試（容器、Linux）：新增 6 項全部通過；全套 97 項，失敗 9 項與改動前基線完全相同（環境限制與舊測試，非本次造成），windows_focus 的 2 項為 Linux 無 WINFUNCTYPE。
+- 改動檔案：source/manager.py、source/native_ui.py、source/windows_focus.py、source/test_requeue_background.py、source/test_windows_focus.py、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 設計B：在 Windows 上跑 test_windows_focus 與 test_requeue_background，打包 1.5.48 分享包；替換時機須在本人確認三帳號都不在隊伍／輪到中之後，背景服務需重啟才會套用新版。
+  - 人類：實機驗收切回視窗「點一下縮小、再點一下跳出來」與離箱。
+- 狀態：待審

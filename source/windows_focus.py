@@ -15,7 +15,58 @@ def user32():
     api.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     api.SetForegroundWindow.argtypes = [wintypes.HWND]
     api.GetForegroundWindow.restype = wintypes.HWND
+    api.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    api.GetWindow.restype = wintypes.HWND
+    api.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
     return api
+
+
+def is_cloaked(hwnd):
+    # Windows on another virtual desktop are "visible" but not on screen; skip them.
+    try:
+        value = wintypes.DWORD()
+        dwm = ctypes.WinDLL('dwmapi')
+        return dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(value), ctypes.sizeof(value)) == 0 and bool(value.value)
+    except (OSError, AttributeError):
+        return False
+
+
+def window_below(api, gui_hwnd, cloaked=is_cloaked):
+    """First normal on-screen window directly under the helper window in Z-order."""
+    own, hwnd = wintypes.DWORD(), gui_hwnd
+    api.GetWindowThreadProcessId(gui_hwnd, ctypes.byref(own))
+    for _ in range(500):  # shortcut: bounded walk instead of tracking every window.
+        hwnd = api.GetWindow(hwnd, 2)  # GW_HWNDNEXT
+        if not hwnd:
+            return None
+        owner = wintypes.DWORD()
+        api.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        style = api.GetWindowLongW(hwnd, -20) & 0xFFFFFFFF  # GWL_EXSTYLE
+        if (owner.value == own.value or not api.IsWindowVisible(hwnd) or api.IsIconic(hwnd)
+                or api.GetWindow(hwnd, 4) or not api.GetWindowTextLengthW(hwnd)  # GW_OWNER
+                or style & (0x8 | 0x80 | 0x8000000) or cloaked(hwnd)):  # TOPMOST|TOOLWINDOW|NOACTIVATE
+            continue
+        return hwnd
+    return None
+
+
+def should_minimize(window, gui_hwnd, gui_just_activated):
+    """Taskbar-like toggle: the click itself pulled the helper over this Chrome."""
+    if not gui_just_activated or not gui_hwnd:
+        return False
+    api = user32()
+    if api.IsIconic(window['hwnd']):
+        return False
+    return window_below(api, gui_hwnd) == window['hwnd']
+
+
+def minimize_account_window(window):
+    api = user32()
+    owner = wintypes.DWORD()
+    api.GetWindowThreadProcessId(window['hwnd'], ctypes.byref(owner))
+    if owner.value != window['pid'] or not api.IsWindowVisible(window['hwnd']):
+        raise ValueError('Chrome 視窗已變更，請重新按切回視窗。')
+    api.ShowWindow(window['hwnd'], 6)  # SW_MINIMIZE
 
 
 def find_account_window(runtime, ident):
@@ -30,7 +81,7 @@ def find_account_window(runtime, ident):
               'Get-CimInstance Win32_Process -Filter ("ProcessId="+$owners[0]) | '
               'Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress')
     result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
-        capture_output=True, check=True, timeout=8, creationflags=subprocess.CREATE_NO_WINDOW)
+        capture_output=True, check=True, timeout=8, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     process = json.loads(result.stdout.decode('utf-8-sig', errors='replace'))
     profile = str((Path(runtime)/'profiles-plain-chrome'/ident).resolve()).lower()
     command = str(process.get('CommandLine', '')).lower()

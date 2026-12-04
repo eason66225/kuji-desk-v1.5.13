@@ -51,7 +51,7 @@ from plain_chrome import connect_account_chrome
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.46'
+VERSION = '1.5.48'
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -1253,7 +1253,9 @@ class Account:
                 self.event('確認付款逾時取消，單次確認後重新排隊')
                 await self.page.locator('#customAlert .ok-button').click(timeout=5000, no_wait_after=True)
                 await self.page.wait_for_url(lambda value: urlparse(str(value)).path == LIST_PATH
-                    and parse_qs(urlparse(str(value)).query).get('pid',[''])[0] == pid, timeout=15000)
+                    and parse_qs(urlparse(str(value)).query).get('pid',[''])[0] == pid,
+                    wait_until='commit', timeout=15000)
+                await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
                 signal = await self.read_detail()
                 if signal.get('exitVisible') or signal.get('ahead') is not None or signal.get('ready'):
                     raise ValueError('仍有有效隊伍，停止自動重排。')
@@ -1304,6 +1306,30 @@ class Account:
                 self.persist()
         self.event('已執行整頁重新整理（F5），未點網站庫存更新按鈕')
 
+    def same_box_detail(self, first, second):
+        """True when both URLs are the same product's same box detail page."""
+        a, b = urlparse(first), urlparse(second)
+        qa, qb = parse_qs(a.query), parse_qs(b.query)
+        return (a.path == b.path == DETAIL_PATH and b.scheme == 'https' and b.netloc == 'on-line.1kuji.com'
+                and qa.get('pid') == qb.get('pid') and qa.get('lbdid') == qb.get('lbdid'))
+
+    async def wait_returned_list(self, config):
+        # After the single confirmation click the site sometimes needs well over 15 s to
+        # return (observed 13–18 s). Wait longer; on timeout never click again: the caller
+        # re-reads the actual page and restarts only on the same product's list.
+        try:
+            await self.page.wait_for_url(lambda url: urlparse(str(url)).netloc == 'on-line.1kuji.com'
+                and urlparse(str(url)).path == LIST_PATH
+                and parse_qs(urlparse(str(url)).query).get('pid',[''])[0] == config['pid'],
+                wait_until='commit', timeout=45000)
+            await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
+        except PlaywrightTimeoutError:
+            if urlparse(self.page.url).path == DETAIL_PATH:
+                # Seen live: after one cancel the site went back to the box page with the
+                # turn still held. Never cancel twice on our own; the person decides.
+                raise ValueError('網站取消後回到原箱頁，可能仍是你的回合；未再點擊，請確認畫面後再按一次離箱。')
+            self.event('網站返回選箱列表超過 45 秒，改依目前頁面判斷，不重送')
+
     def matches_target(self):
         if not self.page or not self.target:
             return False
@@ -1329,8 +1355,12 @@ class Account:
                     raise ValueError('輪到提示內容不符，未自動確認。')
                 await alert.locator('.ok-button').click(timeout=8000, no_wait_after=True)
                 await alert.wait_for(state='hidden', timeout=8000)
-            if self.page.url != before:
-                raise ValueError('輪到確認後頁面已變更，請重新查看。')
+                await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
+            # The site may reload or adjust the URL after the turn notice; accept it only
+            # while it is still the same product's same box.
+            if not self.same_box_detail(before, self.page.url):
+                raise ValueError('輪到確認後已不是同一箱，請重新查看。')
+            before = self.page.url
             purchase = self.page.locator('[id$="_lbMoveToCartFlow"]')
             await purchase.wait_for(state='visible', timeout=8000)
             if await purchase.count() != 1 or not await purchase.is_visible():
@@ -1340,7 +1370,7 @@ class Account:
             self.event('依手動離箱要求進入訂單確認頁，僅為使用網站取消入口')
             await purchase.click(timeout=8000, no_wait_after=True)
             await self.page.wait_for_url(lambda url: urlparse(str(url)).netloc == 'on-line.1kuji.com'
-                and urlparse(str(url)).path == ORDER_PATH, timeout=15000)
+                and urlparse(str(url)).path == ORDER_PATH, wait_until='commit', timeout=15000)
         await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
         await self.read_detail()  # Preserve the existing verification pause.
         current = urlparse(self.page.url)
@@ -1361,9 +1391,7 @@ class Account:
             raise ValueError('取消確認期間頁面或商品已變更，未送出取消。')
         self.event('確認網站購入取消（僅一次），等待返回同商品選箱列表')
         await dialog.locator('[id$="_lbCancel"]').filter(has_text=re.compile(r'^\s*はい\s*$')).click(timeout=8000, no_wait_after=True)
-        await self.page.wait_for_url(lambda url: urlparse(str(url)).netloc == 'on-line.1kuji.com'
-            and urlparse(str(url)).path == LIST_PATH
-            and parse_qs(urlparse(str(url)).query).get('pid',[''])[0] == config['pid'], timeout=15000)
+        await self.wait_returned_list(config)
 
     def begin_requeue(self):
         if self.requeue_task and not self.requeue_task.done():
@@ -1379,7 +1407,7 @@ class Account:
             async with self.lock:
                 self.event('開始背景離箱流程')
                 await self.cancel_observer()
-                await self.leave_and_requeue()
+                await self.leave_and_requeue(manual=True)
         except asyncio.CancelledError:
             self.phase, self.note = 'uncertain', '已停止離箱流程，網站結果仍須本人確認，不會自動重送。'
             self.persist()
@@ -1398,7 +1426,7 @@ class Account:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
-    async def leave_and_requeue(self):
+    async def leave_and_requeue(self, manual=False):
         if self.phase in {'watching','opening','submitting','leaving'} or not self.page or self.page.is_closed():
             raise ValueError('請先停止監看，或等候正在送出的操作完成。')
         current = urlparse(self.page.url)
@@ -1415,6 +1443,11 @@ class Account:
         signal = await asyncio.wait_for(self.read_detail(), timeout=15)
         # The old queue exit can remain visible behind the turn modal.
         cancel_purchase = current.path == ORDER_PATH or (current.path == DETAIL_PATH and signal.get('ready'))
+        if cancel_purchase and not manual:
+            # Entering the order page to cancel is only for the person's explicit request.
+            # Automatic recovery (e.g. sold-out resume) must never click the turn notice,
+            # the purchase entry or cancel, nor fall back to the exit hidden behind the modal.
+            raise ValueError('目前輪到你或在訂單確認頁，自動接續未點任何按鈕；請本人處理。')
         if not has_exit and not cancel_purchase and signal.get('ahead') is not None:
             raise ValueError('網站仍顯示隊伍但退出入口尚未出現，請重新查看或重啟此帳號。')
         await self.cancel_observer()
@@ -1434,9 +1467,7 @@ class Account:
                 if 'くじ箱選択へ戻りますか' not in text or '順番待ち' not in text:
                     raise ValueError('網站確認視窗內容不符，未自動同意。')
                 await dialog.get_by_role('button', name='はい', exact=True).click(timeout=8000, no_wait_after=True)
-                await self.page.wait_for_url(lambda url: urlparse(str(url)).netloc == 'on-line.1kuji.com'
-                    and urlparse(str(url)).path == LIST_PATH
-                    and parse_qs(urlparse(str(url)).query).get('pid',[''])[0] == config['pid'], timeout=15000)
+                await self.wait_returned_list(config)
             elif current.path == DETAIL_PATH:
                 await self.page.goto(config['url'],wait_until='domcontentloaded',timeout=15000)
             await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
