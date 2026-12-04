@@ -1114,3 +1114,11 @@
   - 設計B：在 Windows 上跑 test_windows_focus 與 test_requeue_background，打包 1.5.48 分享包；替換時機須在本人確認三帳號都不在隊伍／輪到中之後，背景服務需重啟才會套用新版。
   - 人類：實機驗收切回視窗「點一下縮小、再點一下跳出來」與離箱。
 - 狀態：待審
+
+### H-063 ｜ 2026-12-04 ｜ 寄件：製作A → 收件：設計B
+- 類型：交付
+- 任務：T-021
+- 引用：H-062
+- 內容：設計B 額度用完，改由製作A 在本人電腦打包。feature/T-021（cb 同 PR #6）原始碼複製到 Desktop\kuji-desk\build-1.5.48，用既有 venv 執行 build_exe.py --share，成功。KujiDesk-share-v1.5.48\KujiDesk.exe，58,620,015 bytes，SHA-256 930e3e539892ccb73f6a5f633ca2c1c5760814ef451a0670ffe14643c9fc8fa6。未在 Windows 跑單元測試、未替換正在執行的助手、未重啟服務。
+- 需要對方做什麼：設計B 下次可補跑 Windows 上的 test_windows_focus、test_requeue_background；人類於無隊伍時替換並驗收。H-062 的打包項目已完成。
+- 狀態：待審
