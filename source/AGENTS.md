@@ -1,5 +1,12 @@
 # Kuji 管理程式工作規範
 
+## v1.5.39 專用 Chrome（T-019，優先於下方歷史啟動規則）
+- 參考 KEN Funbox：plain_chrome.py 以 subprocess 直接啟動系統 Chrome，再用 CDP 連線；不使用 launch_persistent_context，不加自動化隱藏腳本。
+- Runtime/profiles-plain-chrome/A、B、C 分離登入；本機偵錯埠 19231～19233。連線後以 chrome://version 確認設定檔，不接管其他 Runtime 或日常 Chrome；原網站分頁不得導航或關閉。
+- 登入與真人驗證由本人處理。不匯出 Cookie，不於登入後關窗；五分頁入場只使用此帳號的 browser，保留原有驗證暫停及頁內 fetch。
+- 新測試：python -m unittest test_plain_chrome；執行前仍須人類同意。語法檢查：python -m py_compile plain_chrome.py manager.py native_ui.py。打包：python build_exe.py --share。
+- 本輪使用專案既有 PrintLab/Runtime/kuji-manager/venv/Scripts/python.exe 建置，輸出依 manager.VERSION 決定；不更換正在執行的服務。
+
 ## 現版優先（來源 v1.5.37）
 
 v1.5.36 一般 uncertain DC 通知需同箱同原因穩定15秒；去重依帳號／商品／箱號，不依每次重排的 startedAt。復原即取消待發；repeat_enabled 仍控制持續異常的重複提醒。Cloudflare、ready、售完不受15秒延遲影響。可只更新通知程序，相容目前服務30；不可因此擅自套用待批准的服務35。

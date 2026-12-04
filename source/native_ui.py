@@ -14,8 +14,8 @@ from tkinter import messagebox, simpledialog, ttk
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-VERSION='1.5.38'
-UI_VERSION='1.5.38'
+VERSION='1.5.39'
+UI_VERSION='1.5.39'
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
 RED='#e05252'; GREEN='#38a169'
 # T-007: 綠／紅底按鈕的文字色。白字對比僅 3.25:1／3.82:1，低於 WCAG AA 4.5:1；
@@ -267,9 +267,9 @@ class NativeUI:
             actions=tk.Frame(f,bg=PANEL);actions.pack(fill='x',pady=(10,0))
             actions.columnconfigure(0,weight=1);actions.columnconfigure(1,weight=1)
             buttons={}
-            for row,pair in enumerate([ [('open','連接 Chrome'),('monitor','開始監看')],
+            for row,pair in enumerate([ [('open','開啟／登入'),('monitor','開始監看')],
                                         [('requeue','離開目前箱並監看'),('inspect','重新查看／修復')],
-                                        [('restart','選擇 Chrome 設定檔'),('rename','修改帳號名稱')],
+                                        [('restart','重新連接專用 Chrome'),('rename','修改帳號名稱')],
                                         ]):
                 for column,(action,text) in enumerate(pair):
                     b=self.button(actions,text,lambda i=ident,a=action:self.act(i,a),action=='monitor')
@@ -579,7 +579,7 @@ class NativeUI:
         for ident,c in self.cards.items():
             c['buttons']['restart'].config(state='normal' if ident not in self.busy else 'disabled')
             if ident not in self.accounts:
-                c['buttons']['open'].config(text='連接 Chrome',state='normal' if ident not in self.busy else 'disabled')
+                c['buttons']['open'].config(text='開啟／登入',state='normal' if ident not in self.busy else 'disabled')
                 for action in ('monitor','inspect','requeue','rename'):
                     c['buttons'][action].config(state='disabled')
                 # T-009：沒有帳號資料時，監看鈕不可留著前次的綠／紅底
@@ -616,7 +616,7 @@ class NativeUI:
                 font=('Microsoft JhengHei UI',10,'bold')
             )
             self.monitor_color[ident] = RED if is_monitoring else GREEN
-            c['buttons']['open'].config(text='切回視窗' if a.get('opened') else '連接 Chrome')
+            c['buttons']['open'].config(text='切回視窗' if a.get('opened') else '開啟／登入')
             enabled={'open':True,'monitor':a.get('canStart') or a.get('canStop'),
                      'inspect':a.get('canInspect'),
                      'requeue':not login_only and a.get('opened') and a['phase'] not in {'watching','opening','submitting','leaving'},
@@ -629,71 +629,26 @@ class NativeUI:
                 else:
                     b.config(state='normal' if on else 'disabled')
 
-    def choose_chrome_profile(self, ident):
-        existing = getattr(self, 'profile_dialog', None)
-        if existing is not None and existing.winfo_exists():
-            existing.lift()
-            return
-        chrome = next((Path(root)/'Google/Chrome/Application/chrome.exe'
-                       for key in ('ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA')
-                       if (root := os.environ.get(key))
-                       and (Path(root)/'Google/Chrome/Application/chrome.exe').is_file()), None)
-        if chrome is None:
-            messagebox.showerror('選擇設定檔','找不到 Google Chrome。',parent=self.root)
-            return
-        try:
-            state_path = Path(os.environ['LOCALAPPDATA'])/'Google/Chrome/User Data/Local State'
-            profiles = json.loads(state_path.read_text(encoding='utf-8'))['profile']['info_cache']
-            choices = {str(value['name'])+'（'+directory+'）': directory
-                       for directory, value in profiles.items()}
-            if not choices:
-                raise ValueError('沒有可選取的設定檔')
-        except (OSError, ValueError, KeyError) as error:
-            messagebox.showerror('讀取設定檔','無法讀取 Chrome 設定檔：'+str(error),parent=self.root)
-            return
-        dialog = tk.Toplevel(self.root)
-        self.profile_dialog = dialog
-        dialog.title('綁定帳號 '+ident)
-        dialog.configure(bg=PANEL)
-        self.label(dialog, '在 Chrome 開啟要使用的設定檔，再從下方選擇同一個名稱。\n每張帳號卡片需使用不同設定檔。',
-                   wraplength=420).pack(padx=20,pady=20)
-        selected_profile = ttk.Combobox(dialog, values=list(choices), state='readonly', width=42)
-        selected_profile.pack(padx=20,pady=(0,20))
-        def bind_selected():
-            selection = selected_profile.get()
-            if selection not in choices:
-                messagebox.showinfo('選擇設定檔','請先從清單選擇要綁定的 Chrome 設定檔。',parent=dialog)
-                return
-            try:
-                directory = choices[selection]
-                name = selection
-                if not messagebox.askyesno('確認 Chrome 設定檔',
-                        '將「'+name+'」綁定到帳號 '+ident+'？',parent=dialog):
-                    return
-                data = {**self.config(), 'id':ident, 'action':'open',
-                        'profileDirectory':directory, 'chooseProfile':True}
-            except (OSError, ValueError, KeyError) as error:
-                messagebox.showerror('讀取設定檔','無法讀取目前 Chrome 設定檔：'+str(error),parent=dialog)
-                return
-            def connect():
-                self.client.ensure_server(login_only=True)
-                current = self.client.alive()
-                if not current or current.get('version') != VERSION:
-                    raise ValueError('請先按「重新啟動服務」切換至新版背景服務，再進行設定檔綁定。')
-                return self.client.call('action',data,timeout=190)
-            dialog.destroy()
-            self.submit(ident,connect)
-            self.notice.set('正在綁定 '+name+' 到帳號 '+ident+'，請留意 Chrome 連線授權。')
-        self.button(dialog,'確認設定檔並綁定',bind_selected,True).pack(padx=20,pady=(0,10))
-        self.button(dialog,'取消',dialog.destroy).pack(padx=20,pady=(0,20))
-        subprocess.Popen([str(chrome),'chrome://profile-picker/'])
 
     def act(self,ident,action):
         if action == 'restart' or (action == 'open' and not self.accounts.get(ident, {}).get('opened')):
             if self.accounts.get(ident, {}).get('phase') in {'watching','recovering','opening','submitting','leaving','waiting','ready','uncertain'}:
-                messagebox.showinfo('確認目前任務','請先停止助手任務並確認網站隊伍，再重新綁定設定檔。',parent=self.root)
+                messagebox.showinfo('確認目前任務','請先停止助手任務並確認網站隊伍，再重新連接專用 Chrome。',parent=self.root)
                 return
-            self.choose_chrome_profile(ident)
+            try:
+                config = self.config()
+            except ValueError:
+                if self.control_active:
+                    messagebox.showerror('設定','請輸入正確籤數與秒數。',parent=self.root)
+                    return
+                config = {}
+            def open_dedicated_chrome():
+                self.client.ensure_server(login_only=True)
+                current = self.client.alive()
+                if not current or current.get('version') != VERSION:
+                    raise ValueError('目前仍是舊版服務，請於隊伍結束後重新啟動服務再測試。')
+                return self.client.call('action', {**config, 'id':ident, 'action':'open'}, timeout=190)
+            self.submit(ident, open_dedicated_chrome)
             return
         if action=='api_inventory':
             def refresh_selected_box():

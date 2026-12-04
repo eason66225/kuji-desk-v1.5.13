@@ -722,3 +722,38 @@
 - 需要對方做什麼：
   - 人類：是否同意改寫前 5 項（T-004d）。只動 `test_*.py`，不碰程式本體。
 - 狀態：待審
+
+### H-037 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-036
+- 內容：
+  - 人類直接指派「參考 KEN Funbox 後修改並讓本人測試」。本輪授權修改 source/ 的瀏覽器啟動、對應 UI、版本與必要測試／操作文件；新增專用 Chrome helper，更新 SOURCE-SHA256.json。分支 feature/T-019，交 PR 待製作A 審查，不合併 main。
+  - 參考本機 KEN Funbox 的 launchPlainChrome，直接啟動系統 Chrome、各帳號獨立 user-data-dir，再透過 CDP 連線。一番賞保留視窗及頁內請求，不匯出 Cookie、不於登入後關窗。
+  - 以 GitHub main 為基線；舊本機桌面副本不是 Git checkout，不覆寫該副本或 PrintLab 的執行來源。
+  - 目前監看與隊伍保持原狀；僅建置新路徑測試版，實站登入與驗證由人類測試。未取得自動化測試執行同意，不執行回歸或瀏覽器測試。
+- 改動檔案：
+  - HANDOFF.md（本紀錄；預定程式及文件以交付紀錄為準）
+- 狀態：進行中
+
+### H-038 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-037
+- 內容：
+  - v1.5.39 參考 KEN Funbox 的直接啟動 Chrome 流程，各帳號使用 profiles-plain-chrome/A～C；CDP 連線後核對 chrome://version 的 profile_path，拒絕接管其他 Runtime 或日常 Chrome。舊設定檔挑選流程已移除。
+  - 一番賞視窗與原隊伍分頁保留；不搬移 Cookie、不於登入後關窗。每張卡持有自己的 browser；單帳號斷線不清除其他帳號連線。五分頁入場改從該帳號 browser 找子分頁。
+  - py_compile 通過；git diff --check 使用 core.whitespace=cr-at-eol（source/** 在 .gitattributes 保留原始 CRLF）通過。SOURCE-SHA256.json 更新 41 檔。新增三個專用 Chrome 單元測試，依人類規則未執行。
+  - PyInstaller 6.22.3 建置成功。產物：C:/Users/eason/Documents/ChatGPT/一番賞/kuji-desk-repo/KujiDesk-share-v1.5.39/KujiDesk.exe，58,648,640 bytes；SHA-256：8c1c843110072a369c7d2c50e2d586c512ea082f78663fc1e084209184a49ccd。
+  - 首次封裝靜態檢查確認 plain_chrome、manager、native_ui 均在 PYZ；最後補上 UI「重新連接專用 Chrome」文字後重建成功。未宣稱實站或全回歸通過。
+  - 桌面建立「一番賞助手 v1.5.39 測試版」捷徑，顯式傳 --runtime %LOCALAPPDATA%/KujiDesk-T019。啟動前 18766 無監聽，因此開啟測試 GUI；未啟動 Chrome、未登入／排隊、未重啟舊服務。測試資料夾不帶入原帳號任務或 Webhook。
+  - 未驗證：本人登入、Cloudflare 是否通過、三帳號實際隔離、五分頁完整入場、排隊續接及服務重連。19231～19233 被占用時會拒絕錯誤設定檔，需本人處理。仍共用服務埠 18766，不能並行第二個服務。
+- 改動檔案：
+  - source/plain_chrome.py、source/test_plain_chrome.py（新增）
+  - source/manager.py、source/native_ui.py、source/AGENTS.md、source/AI_CONTEXT.md、source/使用說明.md
+  - design/T-019-test-guide.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+  - EXE 與桌面捷徑僅本機交付，不提交 Git；未覆蓋根目錄 v1.5.13 EXE 或 PrintLab 執行來源。
+- 需要對方做什麼：
+  - 人類：使用桌面測試版，先按 A「開啟／登入」，本人完成登入及驗證，再核對 B 的登入隔離。
+  - 製作A：審查 feature/T-019 PR；未合併 main。
+- 狀態：待審

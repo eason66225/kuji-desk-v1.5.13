@@ -1,5 +1,7 @@
 # Kuji Desk · suto 1 ban kuji
 
+T-019 測試版 v1.5.39 改為各帳號直接開啟專用系統 Chrome，再透過 CDP 連接；登入由本人處理，保留原分頁。測試與已知限制見 [測試指南](design/T-019-test-guide.md)。此分支尚待製作A 審查，以下為既有正式版說明。
+
 目前 Windows 分享版與桌面介面為 **v1.5.34**，服務相容版本 **v1.5.30**。管理最多三個本人已登入的 Chrome 設定檔，監看新滿箱、接續網站排隊，顯示順位與剩餘籤數。
 
 - [下載 Windows 分享包](https://github.com/eason66225/kuji-desk-v1.5.13/releases/tag/v1.5.34)

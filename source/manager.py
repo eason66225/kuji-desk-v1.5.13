@@ -46,11 +46,12 @@ from details import parse_detail_text, parse_detail_html, READ_DETAIL
 from notifications import spawn_notifier
 from cloudflare_pause import requires_cloudflare_verification
 from service_runtime import bind_listener, remember_runtime
+from plain_chrome import connect_account_chrome
 
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.38'
+VERSION = '1.5.39'
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -184,6 +185,7 @@ class Account:
         self.label = f'帳號 {ident}'
         self.chrome_profile_directory = None
         self.profile_context_id = None
+        self.browser = None
         self.context = self.page = self.task = None
         self.http_session: 'aiohttp.ClientSession | None' = None
         self.user_id: 'str | None' = None
@@ -276,86 +278,11 @@ class Account:
         # The attached browser owns authentication and all website requests.
         return
 
-    async def pick_chrome_page(self, browser, choose=False, directory=None):
-        if self.manager.picker_lock.locked():
-            raise ValueError('另一張帳號卡片正在綁定，請稍候。')
-        directory = directory or (None if choose else self.chrome_profile_directory)
-        if not isinstance(directory, str) or not directory or '/' in directory or '\\' in directory or directory in {'.','..'}:
-            raise ValueError('請先在主視窗選擇並確認 Chrome 設定檔。')
-        async with self.manager.picker_lock:
-            self.note = '正在辨識已開啟 Chrome 視窗的設定檔。'
-            self.event(self.note)
-            candidates = {}
-            for context in browser.contexts:
-                for page in list(context.pages):
-                    if page.is_closed():
-                        continue
-                    session = await context.new_cdp_session(page)
-                    try:
-                        info = (await session.send('Target.getTargetInfo'))['targetInfo']
-                    except PlaywrightError:
-                        if page.is_closed():
-                            continue
-                        raise
-                    finally:
-                        await session.detach()
-                    profile_id = info.get('browserContextId')
-                    if profile_id and profile_id not in candidates:
-                        candidates[profile_id] = (context,page)
-            selected = None
-            for profile_id, (context,page) in candidates.items():
-                known = self.manager.profile_directories.get(profile_id)
-                if known is None:
-                    probe = await self.new_entry_page(parent_page=page, parent_context=context,
-                                                      expected_profile=profile_id)
-                    try:
-                        await probe.goto('chrome://version/', wait_until='domcontentloaded', timeout=10000)
-                        profile_path = (await probe.locator('#profile_path').inner_text(timeout=5000)).strip()
-                        known = Path(profile_path).name
-                        self.manager.profile_directories[profile_id] = known
-                    finally:
-                        await probe.close()
-                if known == directory:
-                    selected = profile_id, context, page
-                    break
-            if selected is None:
-                raise ValueError('未找到所選設定檔的可連接視窗。請先開啟該 Chrome 設定檔的一番賞分頁，並允許遠端偵錯。')
-            profile_id, context, page = selected
-            if any(a is not self and (a.profile_context_id == profile_id or a.chrome_profile_directory == directory)
-                   for a in self.manager.accounts.values()):
-                raise ValueError('這個設定檔已綁定另一張帳號卡片。')
-            site_pages = []
-            for candidate_context in browser.contexts:
-                for candidate in list(candidate_context.pages):
-                    if candidate.is_closed() or urlparse(candidate.url).netloc != 'on-line.1kuji.com':
-                        continue
-                    session = await candidate_context.new_cdp_session(candidate)
-                    try:
-                        info = (await session.send('Target.getTargetInfo'))['targetInfo']
-                    finally:
-                        await session.detach()
-                    if info.get('browserContextId') == profile_id:
-                        site_pages.append((candidate_context,candidate))
-            if len(site_pages) > 1:
-                raise ValueError('此設定檔有多個一番賞分頁，請保留要交給助手的一頁再綁定。')
-            if site_pages:
-                context, page = site_pages[0]
-            else:
-                page = await self.new_entry_page(parent_page=page, parent_context=context,
-                                                 expected_profile=profile_id)
-                await page.goto(ORIGIN, wait_until='commit', timeout=30000)
-            session = await context.new_cdp_session(page)
-            try:
-                window = await session.send('Browser.getWindowForTarget')
-            finally:
-                await session.detach()
-            self.chrome_profile_directory = directory
-            return window['windowId'], profile_id, context, page
 
     async def open(self, data):
-        browser = self.manager.attached_browser
+        browser = getattr(self, 'browser', None)
         if browser is not None and not browser.is_connected():
-            self.manager.browser_disconnected(browser)
+            self.on_browser_disconnected(browser)
         if self.page and not self.page.is_closed() and not data.get('chooseProfile'):
             try:
                 await asyncio.wait_for(self.focus_window(), timeout=8)
@@ -367,22 +294,15 @@ class Account:
                     self.page.remove_listener('websocket', self.watch_socket)
                     self.page = None
         config = None if self.manager.login_only else validate_config(data)
-        async with self.manager.browser_lock:
-            browser = self.manager.attached_browser
-            if browser is None or not browser.is_connected():
-                self.note = '正在連接 Chrome，請查看 Chrome 的允許連線提示（最多等待60秒）。'
-                self.event(self.note)
-                self.persist()
-                try:
-                    browser = await self.manager.playwright.chromium.connect_over_cdp('chrome', timeout=60000)
-                except PlaywrightError as error:
-                    self.note = 'Chrome 連線未完成。請確認遠端偵錯已啟用，並在 Chrome 按允許後重新連接。'
-                    self.event(self.note+' 錯誤類型：'+type(error).__name__)
-                    self.persist()
-                    raise ValueError(self.note) from error
-                self.manager.attached_browser = browser
-                browser.on('disconnected', lambda *_: self.manager.browser_disconnected(browser))
-        window_id, profile_id, context, page = await self.pick_chrome_page(browser, choose=bool(data.get('chooseProfile')), directory=data.get('profileDirectory'))
+        browser, context, page = await connect_account_chrome(self.manager.playwright, self.manager.runtime, self.id)
+        self.browser = browser
+        browser.on('disconnected', lambda *_: self.on_browser_disconnected(browser))
+        session = await context.new_cdp_session(page)
+        try:
+            profile_id = (await session.send('Target.getTargetInfo'))['targetInfo'].get('browserContextId')
+        finally:
+            await session.detach()
+        self.chrome_profile_directory = self.id
         if self.context and hasattr(self, 'context_close_callback'):
             self.context.remove_listener('close', self.context_close_callback)
         if self.page:
@@ -400,10 +320,25 @@ class Account:
             self.config = config
         if self.phase == 'closed':
             self.phase = 'idle'
-        self.note = '已綁定 Chrome 設定檔 '+self.chrome_profile_directory+'，可切回視窗確認登入。'
+        self.note = '已開啟帳號 '+self.id+' 的專用 Chrome，請在視窗內手動登入與完成驗證。'
         self.persist()
         self.event(self.note)
         await page.bring_to_front()
+
+    def on_browser_disconnected(self, browser):
+        if getattr(self, 'browser', None) is not browser:
+            return
+        self.browser = None
+        self.cancel.set()
+        for task in (self.task, self.soldout_task):
+            if task and not task.done():
+                task.cancel()
+        self.entry_pending = False
+        self.context = self.page = None
+        self.phase = 'uncertain' if self.target else 'closed'
+        self.note = '專用 Chrome 連線中斷，請重新開啟／登入並確認網站隊伍。'
+        self.persist()
+        self.event(self.note)
 
     async def focus_window(self):
         if not self.page or self.page.is_closed():
@@ -546,7 +481,7 @@ class Account:
             if not opened.get('result', {}).get('value'):
                 raise ValueError('Chrome 未能開啟入場分頁。')
             for _ in range(50):
-                for context in self.manager.attached_browser.contexts:
+                for context in (getattr(self, 'browser', None) or self.manager.attached_browser).contexts:
                     for page in context.pages:
                         if page.url != marker:
                             continue
@@ -966,7 +901,7 @@ class Account:
     async def restart_account(self, data):
         await self.cancel_observer()
         await self.open({**data, 'chooseProfile':True})
-        self.event('已選擇並綁定 Chrome 設定檔，請確認帳號與商品。')
+        self.event('已連接此帳號的專用 Chrome，請確認帳號與商品。')
 
     async def hunt(self):
         try:
