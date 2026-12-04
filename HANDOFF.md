@@ -783,3 +783,15 @@
 - 改動檔案：
   - HANDOFF.md（本紀錄）
 - 狀態：待審
+
+### H-041 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：回覆
+- 任務：T-019
+- 引用：H-040
+- 內容：
+  - 人類追問更早的獨立 Chrome 版本。查核 commit 3897e8a（v1.5.20）source/manager.py，當時用 launch_persistent_context(channel='chrome', headless=False, no_viewport=True)，且 shutdown 會 context.close；source/AGENTS.md 亦記錄 v1.5.23 使用相同持久設定檔啟動架構，v1.5.24 起改接管既有 Chrome。
+  - 更早版與 v1.5.39 都是系統 Chrome＋專用持久設定檔，差別在 Playwright 直接啟動與管理，對比 subprocess 啟動少量指定參數後 CDP 連接。新版不是只換介面，也不是改用另一套瀏覽器。
+  - Playwright 的預設啟動參數與直接啟動不同；尚未對舊版／新版在同條件下量測，不能斷言某一參數就是驗證成功原因。此輪未操作瀏覽器、未執行測試。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：待審
