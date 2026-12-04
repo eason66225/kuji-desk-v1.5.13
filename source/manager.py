@@ -51,7 +51,7 @@ from plain_chrome import connect_account_chrome
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.39'
+VERSION = '1.5.40'
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -186,6 +186,7 @@ class Account:
         self.chrome_profile_directory = None
         self.profile_context_id = None
         self.browser = None
+        self.requeue_task = None
         self.context = self.page = self.task = None
         self.http_session: 'aiohttp.ClientSession | None' = None
         self.user_id: 'str | None' = None
@@ -252,7 +253,7 @@ class Account:
                     'phaseLabel':'僅供登入' if opened else LABELS[phase], 'opened':opened,
                     'note':self.note if opened and self.phase == 'idle' else '背景服務已關閉，可手動登入獨立視窗。',
                     'events':self.events[-500:]}
-        if opened and not self.cloudflare_paused and self.phase == 'uncertain' and (not self.task or self.task.done()) and not getattr(self, '_healing', False):
+        if opened and not self.cloudflare_paused and not (self.requeue_task and not self.requeue_task.done()) and self.phase == 'uncertain' and (not self.task or self.task.done()) and not getattr(self, '_healing', False):
             self._healing = True
             asyncio.create_task(self._auto_heal_uncertain())
         if (opened and self.phase=='idle' and self.entry_pending and not self.lock.locked()
@@ -262,7 +263,8 @@ class Account:
                 'note':self.note, 'opened':opened, 'hasSession':has_session,
                 'target':self.target, 'queueNo':self.queue_no,
                 'metrics':self.metrics, 'inventory':self.inventory, 'queueAhead':self.queue_ahead, 'soldOut':self.queue_reason == 'SoldOut' or (self.inventory.get('remaining') == 0 if self.inventory else False),
-                'canRequeue':opened and self.phase in {'idle','waiting','ready','uncertain'},
+                'requeuePending':bool(self.requeue_task and not self.requeue_task.done()),
+                'canRequeue':opened and not (self.requeue_task and not self.requeue_task.done()) and self.phase in {'idle','waiting','ready','uncertain'},
                 'canRestart':True,
                 'canInspect':opened and self.phase not in {'opening','submitting','leaving'},
                 'canRefresh':opened and not self.cloudflare_paused and self.phase not in {'watching','opening','submitting','leaving'}
@@ -270,7 +272,7 @@ class Account:
                 'events':self.events[-500:], 'config':self.config,
                 'nextCheckAt':self.next_check, 'url':self.page.url if opened else None,
                 'canStart':(has_session or opened) and self.phase in {'idle','closed'},
-                'canStop':self.phase in {'watching','recovering'} or self.entry_pending, 'canReset':self.phase in {'uncertain','ready','waiting'}, 'entryPassedAt':self.entry_passed_at}
+                'canStop':self.phase in {'watching','recovering'} or self.entry_pending or bool(self.requeue_task and not self.requeue_task.done()), 'canReset':self.phase in {'uncertain','ready','waiting'}, 'entryPassedAt':self.entry_passed_at}
 
 
 
@@ -1156,7 +1158,7 @@ class Account:
             if not self.inventory or self.inventory.get('source') != 'api':
                 self.inventory = {k:v for k,v in info.items() if k != 'ahead'}
                 self.inventory['readAt'] = now()
-        signal['ahead'] = (self.queue_ahead if now()-self.metrics.get('queueApiAt', 0) < 30000
+        signal['ahead'] = (self.queue_ahead if self.matches_target() and urlparse(signal.get('url', self.page.url)).path == DETAIL_PATH and now()-self.metrics.get('queueApiAt', 0) < 30000
                            else info['ahead'])
         return signal
 
@@ -1329,6 +1331,39 @@ class Account:
             self.persist()
             self.event(self.note)
 
+    def begin_requeue(self):
+        if self.requeue_task and not self.requeue_task.done():
+            return
+        if self.phase not in {'idle','waiting','ready','uncertain'} or not self.page or self.page.is_closed():
+            raise ValueError('請先停止監看，或等候正在送出的操作完成。')
+        self.note = '已受理離箱並重排，背景處理中；請勿重複操作，可按停止取消。'
+        self.event(self.note)
+        self.requeue_task = asyncio.create_task(self.run_requeue())
+
+    async def run_requeue(self):
+        try:
+            async with self.lock:
+                self.event('開始背景離箱流程')
+                await self.cancel_observer()
+                await self.leave_and_requeue()
+        except asyncio.CancelledError:
+            self.phase, self.note = 'uncertain', '已停止離箱流程，網站結果仍須本人確認，不會自動重送。'
+            self.persist()
+            self.event(self.note)
+            raise
+        except CloudflarePaused:
+            return
+        except Exception as error:
+            self.phase, self.note = 'uncertain', '背景離箱未完成：'+str(error)[:220]
+            self.persist()
+            self.event(self.note)
+
+    async def cancel_requeue(self):
+        task = self.requeue_task
+        if task and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def leave_and_requeue(self):
         if self.phase in {'watching','opening','submitting','leaving'} or not self.page or self.page.is_closed():
             raise ValueError('請先停止監看，或等候正在送出的操作完成。')
@@ -1342,7 +1377,8 @@ class Account:
         # Explicit recovery follows the actual page, not a stale recorded box ID.
         exit_button = self.page.locator('[id$="_lbExitQueue"]')
         has_exit = await exit_button.count() == 1 and await exit_button.is_visible()
-        signal = await self.read_detail()
+        self.event('正在確認目前箱頁與網站退出入口')
+        signal = await asyncio.wait_for(self.read_detail(), timeout=15)
         if current.path == DETAIL_PATH and not has_exit and signal.get('ready'):
             await self.cancel_observer()
             self.cancel = asyncio.Event()
@@ -1362,6 +1398,7 @@ class Account:
         self.persist()
         try:
             if has_exit:
+                self.event('點擊網站退出入口（僅一次）')
                 await exit_button.click(timeout=8000, no_wait_after=True)
                 dialog = self.page.locator('#customConfirm')
                 await dialog.wait_for(state='visible', timeout=8000)
@@ -1471,6 +1508,7 @@ class Manager:
         for a in self.accounts.values():
             a.cancel.set()
         pending = [a.soldout_task for a in self.accounts.values() if a.soldout_task and not a.soldout_task.done()]
+        pending += [a.requeue_task for a in self.accounts.values() if a.requeue_task and not a.requeue_task.done()]
         for task in pending:task.cancel()
         if pending:await asyncio.gather(*pending,return_exceptions=True)
         tasks = [a.task for a in self.accounts.values() if a.task]
@@ -1524,6 +1562,16 @@ def create_app(manager):
         if ident not in manager.accounts:
             raise ValueError('帳號無效。')
         a = manager.accounts[ident]
+        if command == 'requeue':
+            if data.get('confirmed') is not True:
+                raise ValueError('請確認放棄目前隊伍並重新監看。')
+            a.begin_requeue()
+            return web.json_response({'ok':True,'pending':True,'account':a.state()})
+        if command == 'stop' and a.requeue_task and not a.requeue_task.done():
+            await a.cancel_requeue()
+            return web.json_response({'ok':True,'account':a.state()})
+        if a.requeue_task and not a.requeue_task.done() and command not in {'focus','label'}:
+            raise ValueError('離箱流程仍在處理，請等候完成或按停止；不會重送。')
         # Entry recovery holds the account lock while waiting on the website.
         if command == 'open' and a.page and not a.page.is_closed() and a.phase == 'recovering':
             try:
@@ -1548,10 +1596,6 @@ def create_app(manager):
                 await a.navigate_list(data)
             elif command == 'stop':
                 await a.stop()
-            elif command == 'requeue':
-                if data.get('confirmed') is not True:
-                    raise ValueError('請確認放棄目前隊伍並重新監看。')
-                await a.leave_and_requeue()
             elif command == 'inspect':
                 await a.inspect_current()
             elif command == 'restart':

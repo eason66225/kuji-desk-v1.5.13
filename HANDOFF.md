@@ -795,3 +795,35 @@
 - 改動檔案：
   - HANDOFF.md（本紀錄）
 - 狀態：待審
+
+### H-042 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-019
+- 引用：H-041
+- 內容：
+  - 人類提供 requeue HTTP 等候逾時畫面，並直接要求修復「離箱並重排功能失效」。授權修改 source/manager.py、native_ui.py、相關測試與交接／操作文件，升版並建置；維持原監看與隊伍，不重送真實操作，不自行執行測試。
+  - 查核介面同步等候40秒，但離箱含鎖等候、讀頁、網站確認與返回流程，可能更久。另查明 read_detail 會在返回列表後仍沿用30秒內舊順位，造成付款逾時接續判斷「仍有有效隊伍」。本機 C 紀錄確有此訊息；不能將其當成截圖逾時的唯一原因。
+  - 準備改成單次背景離箱任務、立即回覆已受理、可停止並防重送；新頁不沿用舊順位。僅準備新版，不重啟目前 v1.5.39 服務。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：進行中
+
+### H-043 ｜ 2026-12-04 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-019
+- 引用：H-042
+- 內容：
+  - 準備 v1.5.40：手動 requeue API 在鎖外單次建立背景任務，立即回 pending；重複請求沿用原任務。鎖內停止舊 observer 後執行原有網站退出與確認流程；背景執行期間停用重排，可由 stop 取消。取消回 uncertain，不聲稱網站離箱結果。
+  - 增加受理、背景開始、讀頁與單次退出紀錄。初始 read_detail 等候15秒，避免無期限讀頁；網站已輪到且沒有退出入口時仍依原機制等待網站釋放。
+  - 修正順位快取僅可套用 matches_target 的詳情頁，列表不能繼承舊順位。這解決紀錄中返回列表卻判為仍有有效隊伍的已知原因；未將其宣稱為截圖40秒逾時的唯一原因。
+  - py_compile 與 CRLF-aware git diff --check 通過，42份來源雜湊更新；新增三項 test_requeue_background 測試（單次受理、防止鎖等待時重送、停止與舊順位），未取得同意不執行。
+  - PyInstaller 建置成功，產物 KujiDesk-share-v1.5.40/KujiDesk.exe，58,650,867 bytes，SHA-256 81f89dfb6d4f74f565c2f00470f66961eab7cf93d3e7aa03e352037383b934c7。EXE 不提交 Git。
+  - 桌面已建立「一番賞助手 v1.5.40 離箱修正版」捷徑，沿用 KujiDesk-T019 Runtime 保留專用登入。
+  - 已認證唯讀查核目前執行 v1.5.39；當時 A/B waiting、C watching，因此未切換服務、未重送離箱、未操作網站或 Chrome。新人機驗證、停止後網站結果與實際退出接續尚未驗證。
+- 改動檔案：
+  - source/manager.py、source/native_ui.py、source/test_requeue_background.py
+  - source/AGENTS.md、source/AI_CONTEXT.md、design/T-019-test-guide.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：待原隊伍／監看可中斷後，關閉舊主視窗、開 v1.5.40 捷徑，按重新啟動服務再測試。
+  - 製作A：於 PR #5 審查新增修正，未合併 main。
+- 狀態：待審

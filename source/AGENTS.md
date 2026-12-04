@@ -1,5 +1,11 @@
 # Kuji 管理程式工作規範
 
+## v1.5.40 背景離箱（優先於歷史規則）
+- requeue API 必須單次受理後立即回覆 pending；Account.requeue_task 跨 HTTP 請求去重，鎖內執行原 leave_and_requeue。不因 UI 逾時重送退出。
+- pending 時停用重排與其他衝突動作，可用 stop 取消。取消只停止助手；網站離箱是否成功須本人確認。不得重啟目前服務套用此修正。
+- read_detail 的30秒順位快取只套用於 matches_target 的詳情頁；返回列表或其他箱不得套用舊順位。
+- 新測試入口：python -m unittest test_requeue_background；仍須本人同意才執行。可先 py_compile，再 build_exe.py --share 產生獨立版本。
+
 ## v1.5.39 專用 Chrome（T-019，優先於下方歷史啟動規則）
 - 參考 KEN Funbox：plain_chrome.py 以 subprocess 直接啟動系統 Chrome，再用 CDP 連線；不使用 launch_persistent_context，不加自動化隱藏腳本。
 - Runtime/profiles-plain-chrome/A、B、C 分離登入；本機偵錯埠 19231～19233。連線後以 chrome://version 確認設定檔，不接管其他 Runtime 或日常 Chrome；原網站分頁不得導航或關閉。

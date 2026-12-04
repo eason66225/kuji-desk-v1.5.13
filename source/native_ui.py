@@ -14,8 +14,8 @@ from tkinter import messagebox, simpledialog, ttk
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-VERSION='1.5.39'
-UI_VERSION='1.5.39'
+VERSION='1.5.40'
+UI_VERSION='1.5.40'
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
 RED='#e05252'; GREEN='#38a169'
 # T-007: 綠／紅底按鈕的文字色。白字對比僅 3.25:1／3.82:1，低於 WCAG AA 4.5:1；
@@ -501,6 +501,8 @@ class NativeUI:
                 elif key=='discord-test':
                     text='測試通知已送出。' if result.get('ok') else '測試通知未成功，請確認 Webhook 與網路連線。'
                     self.notice.set(text);messagebox.showinfo('Discord 通知',text,parent=self.root)
+                elif isinstance(result,dict) and result.get('pending'):
+                    self.notice.set('離箱並重排已受理，請查看帳號狀態或執行紀錄；勿重複操作。')
                 elif key!='service':self.notice.set('操作完成：'+key)
             except Exception as error:
                 if key=='poll':
@@ -619,7 +621,7 @@ class NativeUI:
             c['buttons']['open'].config(text='切回視窗' if a.get('opened') else '開啟／登入')
             enabled={'open':True,'monitor':a.get('canStart') or a.get('canStop'),
                      'inspect':a.get('canInspect'),
-                     'requeue':not login_only and a.get('opened') and a['phase'] not in {'watching','opening','submitting','leaving'},
+                     'requeue':not login_only and a.get('canRequeue'),
                      'restart':True,
                      'rename':True}
             for action,b in c['buttons'].items():

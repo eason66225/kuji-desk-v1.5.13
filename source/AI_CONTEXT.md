@@ -1,5 +1,11 @@
 # Kuji Desk AI 接手摘要
 
+## 2026-12-04 v1.5.40 離箱修正（待本人切換與測試）
+- requeue 改單次背景任務，立即回覆受理；等待／執行時防重送，可停止。各步驟補紀錄，初始讀頁上限15秒。
+- read_detail 不在返回列表後沿用舊順位，避免誤報仍有有效隊伍。
+- 已有 v1.5.39 的 A/B 排隊與 C 監看，禁止自動重啟。新版使用同一 KujiDesk-T019 Runtime 保留專用登入；待本人確認可切換。
+- 新增 test_requeue_background.py，未取得同意不執行。根目錄 HANDOFF H-042 起追蹤。
+
 ## 2026-12-04 T-019 測試版 v1.5.39（優先於下方歷史狀態）
 - GitHub feature/T-019：參考 KEN Funbox 的 plain Chrome 登入方式。plain_chrome.py 直接啟動系統 Chrome，使用 Runtime/profiles-plain-chrome/A～C 與 19231～19233，再透過 CDP 連線。
 - GUI 改「開啟／登入」，不再選取日常 Chrome 設定檔。登入由本人處理；視窗與隊伍分頁保留，不匯出 Cookie。
