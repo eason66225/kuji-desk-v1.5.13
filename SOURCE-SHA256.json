@@ -17,10 +17,10 @@
   "hold_research_browser.py": "951d61bffb44a9295a50c901afd8ec202daab2cfb643b10374f9b7717d807e27",
   "logo.ico": "34177fbc898559ea23f0a1a42d7cefd61e75fe637aeac125541b8f930ce7bd4a",
   "logo.png": "5c7dcae5ba644a405fdd04266415f49f0712465277781056c555e578ca6e957c",
-  "manager.py": "519c968b89751a18f190c0e6c4d19773a49aace31e5903639621fa62f78c13df",
+  "manager.py": "fc0ef2131f9bcf6d112409fdc42caed6c54e8b35c620a7b6ca7d3881848ccd5d",
   "manager.py.bak": "c8e437bece80c67dcdc32851567d80f2428b8bea4f0a6421419719bcd3e35c9d",
   "manager.py.bak2": "c1122b7f1ed034fc11fbfc7a01d7a264ac921e988b04411afc6c7072ab7d1527",
-  "native_ui.py": "dc326c7f1dcc8a78386ee5e1040c7cebb7649215b5881f3099a98c55434c67ff",
+  "native_ui.py": "b7aca7df9322c1fb42179c533aa7b3f89a349d55d2079f0781d1d19b2bf6ad25",
   "native_ui.py.bak": "f6e907a338b7b679030d3f173a45f497590a77093254d003625b38c5c4f09cd8",
   "notifications.py": "770d95aaec1dc1e015e10db38cf5140452f013f97ad4694477f29fb28941f0cf",
   "plain_chrome.py": "13684b2f370e62b9ca276b2e93590eb4bd0768e2f2f033dc50012d86af9490fe",
@@ -35,7 +35,7 @@
   "test_native_product_url.py": "510599300b912f522490598b5daafae71a1be5572887eff98ccd031141d2c704",
   "test_notifications.py": "de882507f732c5d9ac532b1441833738104beaf74bd396c8f0ed89d898141b95",
   "test_plain_chrome.py": "36d601ad0c61e848f53a6200257261c39d1b8230f0c8d73025ddfb9499532a67",
-  "test_requeue_background.py": "3946570f8b511266540ed66ed732660fdb36a9913e8bf54039bcf623998577b9",
+  "test_requeue_background.py": "c031b8527f45f0e07c1fc9a2077bd04400942a768d55d091015278d6e170b987",
   "test_service_runtime.py": "0546be07760cb01b20cb80ccc615efffa2f30debe044e06db29fdd713d7a8890",
   "test_windows_focus.py": "910c489e20c7fc1f386fc9dd4f0dfb1b0338eba0dbb38316c9e04e7fc8925f0e",
   "web/app.js": "63716b8d08bca3be28873b2867a3e0e109e68527712dc27abca929938e40ba3e",
@@ -44,5 +44,5 @@
   "windows_focus.py": "7be26af87a8fcbc404e9678b1564a0a5134be997407c5e5af8938c73df9a9c42",
   "使用說明.md": "429a6f6317c4e3a2e223625e1df7a4b89e956cdacbccf18865467cddf5cb0161",
   "開啟桌面總控.bat": "e4122a179996bac71258f64095f183c305a88e65c6d31079478bb38fd9c487fb",
-  "test_cloudflare_reload.py": "d9acc83e0fbeb356cc8a0c1da02a2d0c7a9c516891373f0c61ac485eb7ae5c85"
+  "test_cloudflare_reload.py": "11ba16b88ac27dd48511ac8ee8e1a65d5462b89660c2d81baa3205074b4c8719"
 }

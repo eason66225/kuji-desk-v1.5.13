@@ -1148,3 +1148,24 @@
   - 本人已在電腦執行 build.bat：Desktop\kuji-desk\build-1.5.50\KujiDesk-share-v1.5.50\KujiDesk.exe，58,621,859 bytes，SHA-256 ff76e1e2016bfdfea0cfd55f88a67defe757f10c3ad5cb3a1d6516a16aeb3d71。尚待本人在無隊伍時換上並驗收；驗收前不合併 main。
 - 改動檔案：source/details.py、source/manager.py、source/native_ui.py、source/test_requeue_background.py、SOURCE-SHA256.json、HANDOFF.md
 - 狀態：待審
+
+### H-066 ｜ 2026-12-05 03:30 ｜ 寄件：製作A → 收件：人類、設計B
+- 類型：交付
+- 任務：T-024（本人同意後實作）
+- 引用：H-064、H-065
+- 內容：
+  - 依據：本人在 1.5.50 實測，製作A 只讀 events-*.jsonl、job-*.json 與 B 專用 Chrome 的頁面文字（CDP 唯讀，未點擊）。A 箱 1160 輪到後離箱一次成功；B 出現兩個問題：
+    1. 02:45:22 已記錄輪到，02:45:34 按離箱時輪到提示與購入入口都未顯示、被遮住的舊 lbExitQueue 仍可見，程式走了排隊退出入口，網站送回原箱頁（H-062 的提示正確觸發，未重送）。
+    2. 02:55 Cloudflare 自動重整後約 20 秒仍見驗證文字即暫停並通知；事後讀頁已無驗證文字與 challenge iframe，但助手一直停在暫停。無法分辨是網站檢查較慢或本人手動通過。
+  - 修正 1：本人按離箱時若 phase 為 ready 且仍是同 pid／lbdid 的箱頁，一律不走 lbExitQueue；輪到訊號未出現就每秒重讀、最多 10 次，等到才走購入取消；等不到則不點任何按鈕並提示。自動接續（售完重排）在輪到時仍一律停手。
+  - 修正 2：Cloudflare 重整後最多等約 60 秒才改為暫停＋通知；通知後另讀頁 5 分鐘（每 5 秒、只讀 body 文字、不點不重整），驗證消失就接續一次（排隊→inspect_current，找箱→start）。本人已自行動作（note 改變或解除暫停）即停止；接續失敗維持暫停且不再發第二則通知（cloudflare_event_key 不變）。5 分鐘內第二次出現仍不重整、直接通知，之後同樣讀頁。輪到與訂單頁不在此範圍。cloudflare_task 結束時只清除自己，避免覆蓋接續中新建的任務。
+  - 版本 1.5.51。CLOUDFLARE_NOTICE 字串抽成 manager.CLOUDFLARE_PAUSE_NOTE，仍須與 notifications.py 一致（已標 shortcut）。
+  - 測試（本人同意，Windows 本機 venv）：只跑 test_requeue_background 與 test_cloudflare_reload，33/33 通過（1.3 秒），含新增 5 項；改寫 1 項（5 分鐘內第二次：原斷言最後一則為通知，現因通知後會讀頁接續而改為「不重整、通知恰一次」）。未跑全套。
+  - 打包：feature/T-021 工作樹複製到 Desktop\kuji-desk\build-1.5.51\source，46 檔雜湊與 SOURCE-SHA256.json 相符；用既有 venv 執行 build_exe.py --share 成功。KujiDesk-share-v1.5.51\KujiDesk.exe，58,624,439 bytes，SHA-256 97c7baef4004c64dc9c89afd8d5ccd5f591f54de3ab9a240d3ea2d6572a40040。
+  - 現況：本機正在執行的是 1.5.50（服務 PID 38672，Runtime KujiDesk-T019），未替換、未重啟、未操作網站或隊伍。
+  - 未驗證：實站的「輪到後馬上按離箱」與「Cloudflare 慢通過／通知後自行消失」兩種情境，需換上 1.5.51 後由本人驗收。
+- 改動檔案：source/manager.py、source/native_ui.py、source/test_requeue_background.py、source/test_cloudflare_reload.py、SOURCE-SHA256.json、CHANGELOG.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：確認三帳號都沒有在排隊或輪到時，再換上 1.5.51 並驗收；驗收前不合併 main。
+  - 設計B：下次可在 Windows 補跑全套回歸。
+- 狀態：待審

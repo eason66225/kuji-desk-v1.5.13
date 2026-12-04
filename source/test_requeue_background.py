@@ -218,6 +218,41 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
         yes.click.assert_awaited_once()
         self.account.start.assert_awaited_once()
 
+    def prepare_known_turn_with_exit(self, ready_after):
+        """Live case (B, 1.5.50): the turn was recorded, but when the person pressed leave
+        neither the notice nor the purchase entry was shown while the old exit was."""
+        _, _, yes, purchase, acknowledge = self.prepare_purchase_cancel('detail')
+        self.account.target = {'id':'0123456789ABCDEF'}
+        exit_button = self.account.page.locator('[id$="_lbExitQueue"]')
+        exit_button.count.side_effect = [1, 0]  # The returned list no longer has an exit.
+        exit_button.is_visible.return_value = True
+        exit_button.click = AsyncMock(side_effect=AssertionError('Exit must not be clicked on a turn'))
+        page = self.account.page
+        reads = []
+        async def read():
+            reads.append(1)
+            ready = ready_after is not None and len(reads) > ready_after
+            return {'url':page.url, 'ready':ready, 'ahead':None}
+        self.account.read_detail.side_effect = read
+        return exit_button, yes, purchase, acknowledge
+
+    async def test_known_turn_waits_for_turn_screen_instead_of_exit(self):
+        exit_button, yes, purchase, acknowledge = self.prepare_known_turn_with_exit(ready_after=3)
+        with patch('manager.asyncio.sleep', new=AsyncMock()), patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+            await self.account.leave_and_requeue(manual=True)
+        exit_button.click.assert_not_awaited()
+        purchase.click.assert_awaited_once()
+        yes.click.assert_awaited_once()
+        self.account.start.assert_awaited_once()
+
+    async def test_known_turn_never_falls_back_to_exit_when_turn_screen_missing(self):
+        exit_button, yes, purchase, acknowledge = self.prepare_known_turn_with_exit(ready_after=None)
+        with patch('manager.asyncio.sleep', new=AsyncMock()), self.assertRaisesRegex(ValueError, '輪到提示'):
+            await self.account.leave_and_requeue(manual=True)
+        for button in (exit_button, yes, purchase, acknowledge):
+            button.click.assert_not_awaited()
+        self.assertNotEqual(self.account.phase, 'leaving')
+
     async def test_automatic_recovery_never_enters_purchase_flow(self):
         for stage in ('alert', 'detail', 'order'):
             with self.subTest(stage=stage):

@@ -82,13 +82,64 @@ class CloudflareReloadTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.a.cloudflare_task)
         self.assertEqual(messages, [CLOUDFLARE_NOTICE])
 
-    async def test_second_challenge_within_five_minutes_waits_for_person(self):
+    async def test_second_challenge_within_five_minutes_notifies_without_reload(self):
         await self.detect('watching')
         self.a.page.reload.reset_mock()
+        self.a.start.reset_mock()
         self.a.phase = 'watching'
+        self.a.page.inner_text.return_value = CHALLENGE
         messages = await self.detect('watching')
         self.a.page.reload.assert_not_awaited()
-        self.assertEqual(messages[-1], CLOUDFLARE_NOTICE)
+        self.a.start.assert_not_awaited()
+        self.assertEqual(messages.count(CLOUDFLARE_NOTICE), 1)
+        self.assertTrue(self.a.cloudflare_paused)
+
+    async def test_slow_site_check_still_passes_without_notice(self):
+        # Seen live (B, 1.5.50): the old ~20 s wait gave up although the page cleared later.
+        reads = []
+        async def body(_):
+            reads.append(1)
+            return CHALLENGE if len(reads) <= 15 else 'くじ箱選択'
+        self.a.page.inner_text.side_effect = body
+        messages = await self.detect('watching')
+        self.a.page.reload.assert_awaited_once()
+        self.a.start.assert_awaited_once()
+        self.assertNotIn(CLOUDFLARE_NOTICE, messages)
+        self.assertFalse(self.a.cloudflare_paused)
+
+    async def test_after_notice_resumes_once_when_challenge_clears(self):
+        for phase, resumed in (('watching', 'start'), ('waiting', 'inspect_current')):
+            with self.subTest(phase=phase):
+                await self.asyncTearDown()
+                await self.asyncSetUp()
+                if phase == 'waiting':
+                    self.a.page.url = ORIGIN+DETAIL_PATH+'?pid=sample&lbdid=X'
+                    self.a.target = {'id':'X'}
+                reads = []
+                async def body(_):
+                    reads.append(1)
+                    return CHALLENGE if len(reads) <= manager.CLOUDFLARE_RELOAD_CHECKS + 2 else 'くじ箱選択'
+                self.a.page.inner_text.side_effect = body
+                messages = await self.detect(phase)
+                self.a.page.reload.assert_awaited_once()
+                self.assertEqual(messages.count(CLOUDFLARE_NOTICE), 1)
+                getattr(self.a, resumed).assert_awaited_once()
+                self.assertFalse(self.a.cloudflare_paused)
+                self.assertIsNone(self.a.cloudflare_task)
+
+    async def test_after_notice_person_action_stops_watching(self):
+        self.a.page.inner_text.return_value = CHALLENGE
+        self.a.phase = 'watching'
+        with self.assertRaises(CloudflarePaused):
+            self.a.check_cloudflare(CHALLENGE)
+        task = self.a.cloudflare_task
+        while self.a.note != CLOUDFLARE_NOTICE:
+            await real_sleep(0)
+        self.a.cloudflare_paused = False  # e.g. the person pressed inspect / start.
+        self.a.note = 'person acted'
+        self.a.page.inner_text.return_value = 'くじ箱選択'
+        await task
+        self.a.start.assert_not_awaited()
 
 
 class UiLifecycleTests(unittest.TestCase):
