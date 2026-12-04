@@ -1145,5 +1145,6 @@
   - READ_DETAIL 在沒有 body 時回 loading，read_detail 將其視為讀取錯誤（其他呼叫者維持原本錯誤處理）。離箱改用 read_loaded_detail：先等 domcontentloaded，讀不到每秒重試、最多 5 次，畫面完整後才決定點哪個按鈕；一直載入就不點任何按鈕並提示。
   - 「輪到確認後已不是同一箱」錯誤附上前後網址的路徑與參數名稱及 pid／lbdid 是否相同，不記錄參數值。
   - 版本 1.5.50。新增 3 項測試通過；全套 110 項，失敗 7 項與基線相同。
+  - 本人已在電腦執行 build.bat：Desktop\kuji-desk\build-1.5.50\KujiDesk-share-v1.5.50\KujiDesk.exe，58,621,859 bytes，SHA-256 ff76e1e2016bfdfea0cfd55f88a67defe757f10c3ad5cb3a1d6516a16aeb3d71。尚待本人在無隊伍時換上並驗收；驗收前不合併 main。
 - 改動檔案：source/details.py、source/manager.py、source/native_ui.py、source/test_requeue_background.py、SOURCE-SHA256.json、HANDOFF.md
 - 狀態：待審
