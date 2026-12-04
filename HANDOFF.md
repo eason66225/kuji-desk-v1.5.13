@@ -1132,5 +1132,6 @@
   - Cloudflare：在找箱（watching）或排隊未輪到（waiting）時偵測到驗證，3 秒後整頁重新整理一次（本人確認排隊中 F5 會保住順位），最多等約 20 秒讓網站自己的檢查跑完；通過就接續（找箱→start、排隊→inspect_current）。仍要驗證、頁面不對、輪到／訂單頁、或 5 分鐘內第二次出現，一律改回原本的暫停＋DC／彈窗通知。重整期間的提示文字刻意與 CLOUDFLARE_NOTICE 不同，所以不會誤發 DC。不處理驗證內容、不點驗證框。
   - 版本 1.5.49（含 1.5.48 修正）。新增 test_cloudflare_reload.py 8 項全部通過；全套 107 項，失敗 7 項都是既有失敗（Linux 無 Tk 時新測試用替身，連帶讓 2 項原本因缺 Tk 失敗的舊測試可載入，需以 Windows 結果為準）。
 - 改動檔案：source/manager.py、source/native_ui.py、source/test_cloudflare_reload.py（新增）、SOURCE-SHA256.json、HANDOFF.md
+  - 製作A 已在本人電腦打包 Desktop\kuji-desk\build-1.5.49\KujiDesk-share-v1.5.49\KujiDesk.exe，58,622,749 bytes，SHA-256 e85cf49dc8f46e48882383c09778c3a8c6a1929e8599103e944af9dc6a9a40c3；未替換正在執行的助手。
 - 需要對方做什麼：設計B 下次在 Windows 補跑 test_cloudflare_reload、test_windows_focus、test_requeue_background。
 - 狀態：待審
