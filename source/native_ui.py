@@ -17,8 +17,10 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
 from windows_focus import find_account_window, activate_account_window, should_minimize, minimize_account_window
 
-VERSION='1.5.48'
-UI_VERSION='1.5.48'
+VERSION='1.5.49'
+UI_VERSION='1.5.49'
+# Phases where stopping the service would interrupt a live website queue.
+LIVE_PHASES={'opening','submitting','waiting','ready','leaving'}
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
 RED='#e05252'; GREEN='#38a169'
 # T-007: 綠／紅底按鈕的文字色。白字對比僅 3.25:1／3.82:1，低於 WCAG AA 4.5:1；
@@ -161,7 +163,9 @@ class NativeUI:
         self.render({'loginOnly':True, 'accounts':[]})
         self.root.protocol('WM_DELETE_WINDOW',self.close)
         self.root.after(100,self.drain)
+        self.connect=connect
         if connect:
+            self.submit('service',self.start_with_ui)
             self.root.after(600,self.poll)
 
     def setup_styles(self):
@@ -863,7 +867,26 @@ class NativeUI:
                     self.notice.set(f'啟動失敗：{e}')
             self.submit('service', start_srv)
 
+    def start_with_ui(self):
+        """The service follows the window: start it, or swap an old one while no queue is live."""
+        current=self.client.alive()
+        if current and current.get('version')!=VERSION:
+            if any(a.get('phase') in LIVE_PHASES for a in current.get('accounts',[])):
+                return  # render() keeps asking the person to restart after the queue ends.
+            self.client.restart_server()
+        self.client.ensure_server()
+
     def close(self):
+        current=self.client.alive() if self.connect and not self.closed else None
+        if current and not current.get('loginOnly'):
+            live=[a.get('label') or a.get('id') for a in current.get('accounts',[]) if a.get('phase') in LIVE_PHASES]
+            if live and not messagebox.askyesno('關閉助手','帳號 '+'、'.join(map(str,live))+' 正在排隊或已輪到。\n關閉助手會一起關閉背景服務，網站隊伍可能中斷。確定要關閉嗎？',parent=self.root):
+                return
+            try:
+                self.client.call('control',{'action':'shutdown','confirmed':True},timeout=5)
+            except Exception:
+                try:self.client.stop_legacy_server()
+                except Exception:pass  # Closing the window must still work.
         self.closed=True;self.pool.shutdown(wait=False,cancel_futures=True);self.root.destroy()
 
     def run(self):self.root.mainloop()

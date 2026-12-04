@@ -51,7 +51,7 @@ from plain_chrome import connect_account_chrome
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.48'
+VERSION = '1.5.49'
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -180,6 +180,11 @@ class CloudflarePaused(ValueError):
     pass
 
 
+# Must differ from notifications.CLOUDFLARE_NOTICE: while the single automatic reload
+# runs, no Discord message or popup is sent. Only a failed reload uses that notice.
+CLOUDFLARE_RELOAD_NOTE = 'Cloudflare 驗證出現，3 秒後自動重新整理一次（不重複）。'
+
+
 class Account:
     def __init__(self, manager, ident):
         self.manager, self.id = manager, ident
@@ -207,6 +212,8 @@ class Account:
         self.next_check = None
         self.entry_pending = False
         self.cloudflare_paused = False
+        self.cloudflare_reload_at = 0
+        self.cloudflare_task = None
         self.entry_cooldown_until = 0.0
         self.entry_passed_at = None
         self.cancel = asyncio.Event()
@@ -412,16 +419,69 @@ class Account:
         if not requires_cloudflare_verification(text, headers):
             return
         if not self.cloudflare_paused:
+            # Only plain list watching or a queue that has not reached the turn may reload;
+            # the site forbids reloading on the turn/order pages. One try per 5 minutes.
+            resume = {'watching':'watch', 'waiting':'queue'}.get(self.phase)
+            if now() - self.cloudflare_reload_at < 300000:
+                resume = None
             self.cloudflare_paused = True
             self.entry_pending = False
             self.cancel.set()
             self.phase = 'uncertain' if self.target else 'idle'
-            # shortcut: 這句必須與 notifications.py 的 CLOUDFLARE_NOTICE 完全一致，
-            # 否則 Cloudflare 通知的比對會失效；兩邊要一起改，未來應抽成共用常數。
-            self.note = 'Cloudflare 要求真人驗證，自動監看已暫停。'
+            if resume:
+                self.cloudflare_reload_at = now()
+                self.note = CLOUDFLARE_RELOAD_NOTE
+                self.cloudflare_task = asyncio.get_running_loop().create_task(self.reload_after_cloudflare(resume))
+            else:
+                self.pause_for_cloudflare(persist=False)
             self.persist()
             self.event(self.note)
         raise CloudflarePaused(self.note)
+
+    def pause_for_cloudflare(self, persist=True):
+        # shortcut: 這句必須與 notifications.py 的 CLOUDFLARE_NOTICE 完全一致，
+        # 否則 Cloudflare 通知的比對會失效；兩邊要一起改，未來應抽成共用常數。
+        self.note = 'Cloudflare 要求真人驗證，自動監看已暫停。'
+        if persist:
+            self.persist()
+            self.event(self.note)
+
+    async def reload_after_cloudflare(self, resume):
+        """Press F5 once like the person would; the site's own check runs in their Chrome."""
+        try:
+            await asyncio.sleep(3)
+            async with self.lock:
+                page = self.page
+                if not self.cloudflare_paused or self.note != CLOUDFLARE_RELOAD_NOTE:
+                    return  # The person already acted (inspect, restart, stop).
+                if (not page or page.is_closed() or urlparse(page.url).netloc != 'on-line.1kuji.com'
+                        or urlparse(page.url).path not in {LIST_PATH, DETAIL_PATH}):
+                    raise CloudflarePaused('頁面不在選箱或箱頁')
+                self.event('Cloudflare 驗證：自動重新整理一次')
+                await page.reload(wait_until='domcontentloaded', timeout=20000)
+                for _ in range(10):  # Give the site's own check up to about 20 s.
+                    await asyncio.sleep(2)
+                    if not requires_cloudflare_verification(await page.inner_text('body')):
+                        break
+                else:
+                    raise CloudflarePaused('重新整理後仍需驗證')
+                if resume == 'queue':
+                    await self.inspect_current()
+                else:
+                    await self.start(self.config)
+                if self.cloudflare_paused:
+                    raise CloudflarePaused('接續時仍需驗證')
+                self.event('Cloudflare 驗證已自動通過，已接續原本工作')
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            if self.note == CLOUDFLARE_RELOAD_NOTE or isinstance(error, CloudflarePaused):
+                self.cloudflare_paused = True
+                if self.phase not in {'idle', 'uncertain'}:
+                    self.phase = 'uncertain' if self.target else 'idle'
+                self.pause_for_cloudflare()
+        finally:
+            self.cloudflare_task = None
 
     async def wait_temporary_page(self, entry_only=False, page=None):
         """Retry only a temporary error page, never an established queue."""
@@ -1500,6 +1560,8 @@ class Account:
     async def stop(self):
         if self.phase not in {'watching','recovering'} and not self.entry_pending:
             raise ValueError('只有監看中的任務可停止；不會代你退出既有隊伍。')
+        if self.cloudflare_task:
+            self.cloudflare_task.cancel()
         self.entry_pending=False
         self.cancel.set()
         if self.task:

@@ -1122,3 +1122,15 @@
 - 內容：設計B 額度用完，改由製作A 在本人電腦打包。feature/T-021（PR #6）原始碼複製到 Desktop\kuji-desk\build-1.5.48，用既有 venv 執行 build_exe.py --share，成功。KujiDesk-share-v1.5.48\KujiDesk.exe，58,620,015 bytes，SHA-256 930e3e539892ccb73f6a5f633ca2c1c5760814ef451a0670ffe14643c9fc8fa6。未在 Windows 跑單元測試、未替換正在執行的助手、未重啟服務。
 - 需要對方做什麼：設計B 下次可補跑 Windows 上的 test_windows_focus、test_requeue_background；人類於無隊伍時替換並驗收。H-062 的打包項目已完成。
 - 狀態：待審
+
+### H-064 ｜ 2026-12-05 ｜ 寄件：製作A → 收件：設計B
+- 類型：交付
+- 任務：T-022（本人同意後實作）
+- 引用：H-063
+- 內容：
+  - 背景服務跟著介面：開介面自動啟動服務；舊版服務在沒有帳號排隊／輪到時自動換新，有就照舊提示。關介面一併關服務；有帳號在 opening/submitting/waiting/ready/leaving 時先確認。自我測試（connect=False）不碰真實服務。
+  - Cloudflare：在找箱（watching）或排隊未輪到（waiting）時偵測到驗證，3 秒後整頁重新整理一次（本人確認排隊中 F5 會保住順位），最多等約 20 秒讓網站自己的檢查跑完；通過就接續（找箱→start、排隊→inspect_current）。仍要驗證、頁面不對、輪到／訂單頁、或 5 分鐘內第二次出現，一律改回原本的暫停＋DC／彈窗通知。重整期間的提示文字刻意與 CLOUDFLARE_NOTICE 不同，所以不會誤發 DC。不處理驗證內容、不點驗證框。
+  - 版本 1.5.49（含 1.5.48 修正）。新增 test_cloudflare_reload.py 8 項全部通過；全套 107 項，失敗 7 項都是既有失敗（Linux 無 Tk 時新測試用替身，連帶讓 2 項原本因缺 Tk 失敗的舊測試可載入，需以 Windows 結果為準）。
+- 改動檔案：source/manager.py、source/native_ui.py、source/test_cloudflare_reload.py（新增）、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：設計B 下次在 Windows 補跑 test_cloudflare_reload、test_windows_focus、test_requeue_background。
+- 狀態：待審
