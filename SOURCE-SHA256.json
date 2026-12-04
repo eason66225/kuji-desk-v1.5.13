@@ -1,7 +1,7 @@
 {
-  "AGENTS.md": "2d5b579835257e620fae1cf271a3f2845ad1d81bdb97988494a4d280808c31a2",
+  "AGENTS.md": "b487e248dfb8eac671541a42045d69eb5e514cc8bdfda93ed66bad7b2ce43295",
   "ARCHITECTURE.md": "7a4da375bb8e1b50d9d4eb27f1182b58d0729a487f55df508e527bfe2b06cbbf",
-  "AI_CONTEXT.md": "b98cf3473ecd5f46ac21a2c2de67ece45ee62d8dd4fc4bda897f871f2a0c4be3",
+  "AI_CONTEXT.md": "33d1dd2b787a4f354b6f7cabd8525e9a2f36c04a15dd7fec7116bd01608e3f9c",
   "browser-box-scan/manifest.json": "68d554cda27c89d75fdd64150e50bf854cb12aed570be4f6ced07ebca946799a",
   "browser-box-scan/popup.html": "3e739e033733b47b6840f1469318f50311b50eaeba9e43303957c59d403d4341",
   "browser-box-scan/popup.js": "d714891bd2de684ddd3515c20bcb1bfe3454620a4a95fe74be6ba493435a1d7b",
@@ -19,7 +19,7 @@
   "manager.py": "57e52f76580284f49419d85fe164d004dc0d5667b257e96fe3304eb861ffbea5",
   "manager.py.bak": "c8e437bece80c67dcdc32851567d80f2428b8bea4f0a6421419719bcd3e35c9d",
   "manager.py.bak2": "c1122b7f1ed034fc11fbfc7a01d7a264ac921e988b04411afc6c7072ab7d1527",
-  "native_ui.py": "a4279b7afea0b2522d30e09ee987d1a551be0a92cdc756428cbcaab210ef05f9",
+  "native_ui.py": "b04dbd804084c96cc1c73cef831aa8aea34c73e15f76d7517e323853c3bcc7d7",
   "native_ui.py.bak": "f6e907a338b7b679030d3f173a45f497590a77093254d003625b38c5c4f09cd8",
   "notifications.py": "770d95aaec1dc1e015e10db38cf5140452f013f97ad4694477f29fb28941f0cf",
   "probe_queue_api.py": "4291bc1b46f34f6e7901a35c25309b90876c2347423d877a98a740584643d600",

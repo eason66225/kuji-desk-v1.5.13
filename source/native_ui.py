@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
 
 VERSION='1.5.40'
-UI_VERSION='1.5.41'
+UI_VERSION='1.5.42'
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
 RED='#e05252'; GREEN='#38a169'
 # T-007: 綠／紅底按鈕的文字色。白字對比僅 3.25:1／3.82:1，低於 WCAG AA 4.5:1；
@@ -148,7 +148,6 @@ class NativeUI:
             self.cloudflare_popups={}
         self.connection=tk.StringVar(value='正在連接背景服務…')
         self.notice=tk.StringVar(value='關閉此視窗不會自動退出網站隊伍。')
-        self.url=tk.StringVar(value='尚未讀到商品，請在各帳號 Chrome 選擇商品。')
         self.count=tk.StringVar(value='70');self.low=tk.StringVar(value='2.2');self.high=tk.StringVar(value='4.5')
         self.auto=tk.BooleanVar(value=True)
         self.entry_refresh=tk.BooleanVar(value=True)
@@ -243,25 +242,22 @@ class NativeUI:
         self.button(header,'🔔 DC Webhook 設定',self.discord_settings,bg='#2b3d52',fg='#ffffff').pack(side='right')
         self.label(self.root,var=self.connection,color=MUTED,anchor='w').pack(fill='x',padx=24)
         settings=tk.Frame(self.root,bg=PANEL,padx=16,pady=12);settings.pack(fill='x',padx=24,pady=12)
-        self.label(settings,'商品／選箱網址（依各帳號 Chrome 自動抓取）',size=10,color=MUTED).grid(row=0,column=0,sticky='w')
-        self.label(settings,var=self.url,size=9,anchor='w',justify='left',wraplength=650).grid(
-            row=1,column=0,sticky='ew',ipady=7,padx=(0,12))
         for col,(label,var) in enumerate([('目標籤數',self.count),('最短秒數',self.low),('最長秒數',self.high)],1):
             self.label(settings,label,size=10,color=MUTED).grid(row=0,column=col,sticky='w')
             tk.Entry(settings,textvariable=var,width=8,bg='#101720',fg=TEXT,insertbackground=TEXT,
                      relief='flat').grid(row=1,column=col,padx=5,ipady=7)
         settings.columnconfigure(0,weight=1)
         tk.Checkbutton(settings,text='箱子售完後自動找新箱',variable=self.auto,bg=PANEL,fg=TEXT,
-                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=2,column=0,sticky='w',pady=(8,0))
+                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=0,column=0,sticky='w',pady=(4,0))
         self.button(settings,'停止全部監看',lambda:self.batch('stop'),bg=RED,fg=ON_ACCENT).grid(row=2,column=1,columnspan=2,pady=(8,0))
         self.button(settings,'一起開始監看',lambda:self.batch('start'),bg=GREEN,fg=ON_ACCENT).grid(row=2,column=3,pady=(8,0))
         tk.Checkbutton(settings,text='啟用入場重新整理功能',variable=self.entry_refresh,bg=PANEL,fg=TEXT,
-                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=3,column=0,sticky='w',pady=(4,0))
+                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=1,column=0,sticky='w',pady=(4,0))
         tk.Checkbutton(settings,text='每 3 分鐘自動重新讀取全部籤數',variable=self.auto_refresh_inv,bg=PANEL,fg=TEXT,
-                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=4,column=0,sticky='w',pady=(4,0))
+                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=2,column=0,sticky='w',pady=(4,0))
         self.button(settings,'更新全部籤數',lambda:self.batch('api_inventory')).grid(
-            row=4,column=1,columnspan=2,padx=8,pady=(4,0))
-        self.button(settings,'儲存秒數／監看設定',self.save_settings).grid(row=4,column=3,sticky='e',pady=(4,0))
+            row=3,column=1,columnspan=2,padx=8,pady=(4,0))
+        self.button(settings,'儲存秒數／監看設定',self.save_settings).grid(row=3,column=3,sticky='e',pady=(4,0))
         cards=tk.Frame(self.root,bg=BG);cards.pack(fill='both',expand=True,padx=24,pady=(0,12))
         for col,ident in enumerate('ABC'):
             cards.columnconfigure(col,weight=1,uniform='card');cards.rowconfigure(0,weight=1)
@@ -290,7 +286,7 @@ class NativeUI:
                                         ]):
                 for column,(action,text) in enumerate(pair):
                     b=self.button(actions,text,lambda i=ident,a=action:self.act(i,a),action=='monitor')
-                    b.grid(row=row,column=column,sticky='ew',padx=2,pady=3);buttons[action]=b
+                    b.grid(row=row,column=column,columnspan=2 if len(pair)==1 else 1,sticky='ew',padx=2,pady=3);buttons[action]=b
             # Keep controls visible when the window is shorter; only the stock
             # table flexes and scrolls instead of pushing recovery buttons away.
             f.columnconfigure(0,weight=1);f.rowconfigure(6,weight=1)
@@ -595,13 +591,6 @@ class NativeUI:
                 connection += ' 登入服務有新版，請按「重新啟動服務」套用。'
         self.connection.set(f'獨立介面 v{UI_VERSION}　｜　{connection}')
         self.accounts={a['id']:a for a in state.get('accounts',[])}
-        detected=[]
-        for ident in 'ABC':
-            try:
-                detected.append(ident+'：'+detected_product_url(self.accounts.get(ident,{})))
-            except ValueError:
-                detected.append(ident+'：尚未讀到商品')
-        self.url.set('\n'.join(detected))
         self.show_cloudflare_alerts()
         self.refresh_logs()
         for ident,c in self.cards.items():
