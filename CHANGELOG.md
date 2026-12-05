@@ -4,6 +4,7 @@
 
 - 內部重構，功能和畫面都沒有改：manager.py 拆成 kuji_site.py、account.py 與 account_*.py；主視窗的服務連線移到 ui_client.py。
 - 刪除重複和不再使用的 import。
+- 刪除沒有被呼叫的程式：Manager.browser_disconnected、log_inventory_response，以及三個研究用工具（probe_queue_api.py、hold_research_browser.py、research_protocol.py）。
 
 ## v1.5.60 · 2026-12-05
 

@@ -1,26 +1,11 @@
-# Kuji Desk · suto 1 ban kuji
+# Kuji Desk 開發說明
 
-Windows 桌面工具，用同一個總控管理最多三個已登入的一番賞 Chrome 設定檔。
-目前來源／最新分享版為 **v1.5.37**，內含服務 **v1.5.37**；本機服務仍為 **v1.5.30**，僅通知程序已更新36。GitHub公開版仍為 **v1.5.34**。套用狀態見 [AI_CONTEXT.md](AI_CONTEXT.md)，模組與資料流見 [架構說明](ARCHITECTURE.md)。
+本檔說明怎麼開發、測試與打包。功能介紹請看 [根目錄 README](../README.md)，模組與資料流請看 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
-## 開始使用
+## 環境
 
-執行分享版 `KujiDesk.exe`，依照 [使用說明](使用說明.md) 啟用 Chrome 遠端偵錯、綁定設定檔，再設定商品網址與監看間隔。不需要安裝 Python。
-
-## 現有功能
-
-- A／B／C 綁定不同的既有 Chrome 設定檔，沿用瀏覽器登入。
-- 以設定檔名稱及目錄明確選取，避免依最後使用的設定檔誤綁。
-- 正常列表由分頁內同源 fetch 取得 HTML，依可儲存的最短／最長秒數隨機監看新滿箱；不是整頁 F5，也不是官方 JSON 庫存 API。
-- 找到箱子後走既有網站排隊流程；順位、剩餘籤數與各賞庫存顯示在卡片。
-- 明確入場限制時可使用同帳號五分頁等待，各頁獨立隨機刷新；成功後保留一頁、清理助手建立的其他頁。
-- 售完接續監看、離箱重排、批次更新籤數與執行歷史紀錄。
-- Discord Webhook 設定、順位門檻、重複提醒，以及可分開勾選的 Cloudflare DC 通知／本機提示。
-- Cloudflare 驗證由本人手動完成；程式暫停自動操作，不自動付款。
-
-## 開發與打包
-
-建議使用與現有打包環境一致的 Python 3.13；依賴版本見 `requirements.txt`。
+- Windows、Python 3.13、Google Chrome。依賴版本見 `requirements.txt`：aiohttp、playwright、beautifulsoup4。
+- 使用系統安裝的 Chrome，不需要下載 Playwright 的 Chromium。
 
 ```powershell
 python -m venv .venv
@@ -28,15 +13,52 @@ python -m venv .venv
 .venv/Scripts/python desktop.py
 ```
 
-打包另需安裝 PyInstaller（現有環境使用 6.22.3）：
+製作A 的本機環境使用 `Documents/Codex/PrintLab/Runtime/kuji-manager/venv/Scripts/python.exe`。系統 Python 沒有安裝依賴，不能拿來跑測試或打包。
+
+## 入口
+
+| 命令 | 作用 |
+|---|---|
+| `desktop.py` | 開主視窗（Tk）；需要時自動啟動背景服務 |
+| `desktop.py --server` | 背景服務（本機 aiohttp，127.0.0.1:18766） |
+| `desktop.py --notifier` | 通知程序（Webhook 與 Discord 遙控） |
+| `desktop.py --self-test <輸出檔>` | 打包後的自我檢查：Playwright 驅動、web 資源、Tk |
+
+## 檢查與測試
+
+```powershell
+.venv/Scripts/python -m py_compile kuji_site.py account.py account_cloudflare.py account_queue.py account_inventory.py account_requeue.py manager.py ui_client.py native_ui.py notifications.py discord_bot.py desktop.py
+.venv/Scripts/python -m unittest discover -s . -p "test_*.py"
+```
+
+- 離線全套目前有 171 項，約 15 秒。依專案規則，**跑測試前要先問本人**。
+- `test_properties.py` 是屬性與窮舉測試，對應 [INVARIANTS.md](INVARIANTS.md)。
+- 離線通過不等於實站成功，不能把兩者混為一談。
+
+## 打包
 
 ```powershell
 .venv/Scripts/python -m pip install pyinstaller==6.22.3
 .venv/Scripts/python build_exe.py --share
 ```
 
-產物為上一層 `KujiDesk-share-v1.5.37/KujiDesk.exe`。使用已安裝的 Google Chrome，不需下載 Playwright 的 Chromium。
+產物會放在上一層的 `KujiDesk-share-v<UI_VERSION>/KujiDesk.exe`。分享包不包含 Runtime 或任何私人設定。
 
-既有回歸入口：`python -m unittest test_manager test_login_store test_notifications test_entry_tabs test_service_runtime`。部分測試仍反映舊瀏覽器契約，不能宣稱最新版全套通過；依使用者要求，近期沒有執行離線／模擬測試。現版已做語法檢查、打包、實際 Chrome 查箱及介面檢查、Discord 實際傳送測試；完整驗證範圍見 [AI_CONTEXT.md](AI_CONTEXT.md)。
+## 升版
 
-舊的 `web/`、`browser-box-scan/`、研究工具與 `.bak` 檔保留供追溯；桌面版主入口是 `desktop.py`。舊網頁介面和獨立擴充套件不代表目前桌面功能。
+版本號分散在三個地方，必須一起改：
+
+- `manager.py` 的 `VERSION`（服務版本）
+- `ui_client.py` 的 `VERSION`（主視窗連線時的相容版本）
+- `native_ui.py` 的 `UI_VERSION`（視窗標題與分享資料夾名稱）
+
+`test_properties.py` 會檢查這三個值是否相同。改動 `source/` 之後，要重算根目錄的 `SOURCE-SHA256.json`。
+
+## 保留但不是現行入口的檔案
+
+- `web/`：舊網頁面板。本機 API 仍會提供這些頁面，自我檢查也會檢查它們，所以不要刪。
+- `browser-box-scan/`：舊的獨立擴充套件。
+- `queue-flow-demo.html`：流程示意頁。
+- `*.bak`：歷史備份，保留供追溯。
+- `start.cmd`：從來源只啟動背景服務（`manager.py`），需要時會自動建立 Runtime 的 venv。
+- `開啟桌面總控.bat`：用 Runtime 的 venv，從來源開主視窗。

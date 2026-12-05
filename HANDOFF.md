@@ -1608,3 +1608,37 @@
 - 需要對方做什麼：
   - 人類：決定可刪除候選是否刪除、是否 commit 推送 T-027 與 T-028。
 - 狀態：完成
+
+### H-096 ｜ 2026-12-06 00:00 ｜ 寄件：製作A → 收件：人類
+- 類型：瘦身
+- 任務：T-028
+- 內容：
+  - 依本人「刪」，刪除 H-093 列出的候選，共 167 行：
+    - manager.py 的 Manager.browser_disconnected（沒有被呼叫，也沒有被註冊）。Account.on_browser_disconnected 是另一個函式，仍在使用，保留。
+    - account_inventory.py 的 log_inventory_response，以及因此不再需要的 import html。
+    - 研究工具 probe_queue_api.py、hold_research_browser.py、research_protocol.py（git rm）。
+  - 刪除前搜尋整個 repo，除了 HANDOFF 的歷史紀錄外沒有其他引用。web/ 保留。
+  - 驗證：py_compile 通過；用 venv Python 匯入 manager、native_ui、desktop、account 正常。**刪除後的全套測試尚未執行**（要先取得本人同意）。
+  - INVARIANTS.md、CHANGELOG.md 已更新；SOURCE-SHA256.json 已重算（56 個檔案）。未 commit。
+- 改動檔案：source/manager.py、source/account_inventory.py、刪除 source/probe_queue_api.py、source/hold_research_browser.py、source/research_protocol.py；source/INVARIANTS.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行全套測試；決定是否 commit 推送。
+- 狀態：待審
+
+### H-097 ｜ 2026-12-06 00:20 ｜ 寄件：製作A → 收件：人類
+- 類型：測試＋文件
+- 任務：T-028／文件整理
+- 內容：
+  - 依本人「跑全套測試」：H-096 刪除後，Windows 全套 171/171 通過（14 秒），只代表離線通過。
+  - 依本人「更新 git 的 readme 與全部架構」：
+    - 根目錄 README.md 重寫：移除 T-019／1.5.43～1.5.47 的過時段落；改為目前版本表（來源 1.5.60、公開 Release 1.5.34）、文件索引、現行功能（專用 Chrome、Discord 遙控、Cloudflare 自動重整一次、離箱購入取消）、首次使用與安全界線。
+    - source/README.md 重寫：環境、四種入口、檢查與測試命令（171 項）、打包、升版三處、保留檔說明。
+    - source/ARCHITECTURE.md 重寫：程序圖加入通知程序、Discord 與專用 Chrome；模組表依 T-027 分為進入點、主視窗、服務、通知四組；移除已不存在的 login_store.py；帳號與瀏覽器、查箱、離箱、Cloudflare、通知、Discord、本機資料各節依 1.5.60 更新，並註明已知例外 INV-A1b。
+    - source/AI_CONTEXT.md：最上方新增 2026-12-06 現況段落，並更新開發入口那一行；歷史段落保留不改。
+    - AGENTS.md：更新版本列、目錄樹的 source 檔案、9.1 節對 manager.py 1600 行的描述。
+  - 文件內容依 CHANGELOG、HANDOFF 與目前程式核對（輪詢 10／180 秒、CDP 埠、啟動腳本用途）；實站行為沒有重新驗證。
+  - SOURCE-SHA256.json 已重算。未 commit。
+- 改動檔案：README.md、AGENTS.md、source/README.md、source/ARCHITECTURE.md、source/AI_CONTEXT.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：檢視文件；決定是否 commit 推送（含 H-096 的刪除）。
+- 狀態：待審

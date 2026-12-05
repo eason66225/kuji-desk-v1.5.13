@@ -1,99 +1,145 @@
 # Kuji Desk 架構說明
 
-更新：2026-11-25。本檔描述目前來源；實際套用狀態見 AI_CONTEXT.md，暫時工作見 CODEX_PROGRESS.md。
+更新：2026-12-06（來源 v1.5.60，加上 T-027 拆分、T-028 屬性測試）。本檔描述的是目前來源；換版、套用和驗證狀態，以根目錄 HANDOFF.md 的最新紀錄為準。
 
 ## 程序與資料流
 
 ```mermaid
 flowchart LR
-    User[使用者] --> GUI[Tk 桌面總控]
-    GUI -->|認證 HTTP action／state| Server[本機 aiohttp 服務 127.0.0.1:18766]
-    Server --> Account[A／B／C Account 任務]
-    Account -->|Playwright CDP| Chrome[本人既有 Chrome 設定檔]
+    User[本人] --> GUI[主視窗 Tk<br/>native_ui.py]
+    Phone[手機 Discord] <-->|Gateway／REST，家裡主動連出| Discord[Discord]
+    GUI -->|ui_client.Client<br/>Bearer token| Server[背景服務 aiohttp<br/>127.0.0.1:18766<br/>manager.py]
+    Worker[通知程序<br/>notifications.py＋discord_bot.py] -->|同一個本機 API| Server
+    Worker -->|Webhook／Bot| Discord
+    Server --> Acc[Account A／B／C<br/>account*.py]
+    Acc -->|Playwright CDP<br/>19231～19233| Chrome[專用 Chrome A／B／C<br/>plain_chrome.py]
     Chrome -->|頁內同源 fetch／網站原有操作| Site[一番賞網站]
-    Worker[獨立通知程序] -->|認證 HTTP state| Server
-    Worker -->|Webhook| Discord[Discord]
-    GUI --> Popup[可選本機驗證提示]
     GUI --> Runtime[(本機 Runtime)]
     Server --> Runtime
     Worker --> Runtime
 ```
 
-GUI、服務、通知程序可來自不同版本的 EXE，彼此有各自生命週期。關 GUI 不等於關服務或退出網站隊伍；替換通知程序不需重啟排隊服務。
+主視窗、背景服務和通知程序都是同一個 `KujiDesk.exe`，只是啟動參數不同（`desktop.py`、`--server`、`--notifier`）。三者各自有自己的生命週期：
+
+- 關掉主視窗不會關掉服務，也不會離開網站的隊伍。
+- 開助手時會自動啟動服務；關助手時會一併關服務，但如果有帳號正在排隊或已輪到，會先問你。
+- 服務每 30 秒檢查一次，通知程序不在就補啟動。舊版的通知程序遇到新版服務，會自己結束。
 
 ## 模組責任
 
-| 檔案 | 責任與主要入口 |
+### 進入點與程序
+
+| 檔案 | 責任 |
 | --- | --- |
-| desktop.py | EXE 入口；一般模式開 GUI，--server 開服務，--notifier 開通知程序 |
-| native_ui.py | Tk 卡片、設定、歷史、非模態驗證提示 |
-| ui_client.py | Client：主視窗呼叫本機 API、啟動與停止服務；VERSION（服務相容版本） |
-| manager.py | Manager 共用連線／鎖、本機 HTTP API（create_app）、服務入口 main；轉出舊名稱供相容 |
-| kuji_site.py | 網站網址與常數、頁面內 JS、選箱頁解析（parse_boxes、select_box）、設定驗證 |
-| account.py | Account 狀態、事件、開頁與接回 Chrome、開始／停止、監看新箱；由下列四組合成 |
-| account_cloudflare.py | Cloudflare 偵測、暫停、自動重整一次、通過後接續、重整許可 |
-| account_queue.py | 入場限制頁、入場分頁、進箱排隊、等待人數查詢、隊伍觀察 |
-| account_inventory.py | 選箱列表與箱子明細、配率查詢、售完或付款逾時後接續 |
-| account_requeue.py | 輪到後取消購買頁、退出入口、離箱與重排 |
-| details.py | READ_DETAIL 讀可見 DOM；解析個人順位、籤數與各賞，區分個人與總等待數 |
-| cloudflare_pause.py | 辨識明確真人驗證文字或 challenge 回應，交由本人處理 |
-| notifications.py | 獨立輪詢狀態、DC 傳送、事件去重、15 秒一般異常穩定判定 |
-| service_runtime.py | 認證式 Runtime 尋址、先保留 18766 埠、單檔子程序環境 |
-| login_store.py | 歷史本機登入備份；現版主要沿用 Chrome 本身的登入 |
-| build_exe.py | PyInstaller 單檔分享包；不封裝 Runtime 或私人設定 |
+| desktop.py | EXE 進入點。預設開主視窗；`--server` 開背景服務、`--notifier` 開通知程序、`--self-test` 做打包後的自我檢查 |
+| service_runtime.py | 找到已認證的 Runtime；先佔用 18766 埠，再發布 token；提供子程序的環境變數 |
+| build_exe.py | 用 PyInstaller 打包成單一 EXE，不包含 Runtime 和私人設定 |
 
-web/ 與 browser-box-scan/ 是保留的舊網頁介面／獨立擴充套件；不是現版桌面監看引擎。研究工具和 .bak 檔不作啟動入口。
+### 主視窗
 
-## 瀏覽器與帳號隔離
+| 檔案 | 責任 |
+| --- | --- |
+| native_ui.py | Tk 帳號卡片、設定、歷史紀錄、Discord 設定、非模態的驗證提示；`UI_VERSION` |
+| ui_client.py | `Client`：呼叫本機 API、啟動與停止服務、核對服務版本；`VERSION`（相容版本） |
+| windows_focus.py | 「切回視窗」：找出帳號專用 Chrome 唯一的主視窗；行為和點工作列一樣，在前面就縮小，否則叫出 |
 
-1. 本人開啟正常 Chrome，在各設定檔登入，啟用遠端偵錯並允許助手連線。
-2. GUI 從 Local State 的 info_cache 顯示設定檔名稱／目錄，必須本人明確選擇。last_used 不代表剛選的視窗，不能依此自動綁定。
-3. 共用 connect_over_cdp('chrome', timeout=60000) 連線，以 browser_lock 串行建立；失效後清理引用，舊回呼不得清掉新連線。
-4. 一個 Playwright context 可能包含多個真實 profile，必須以每頁 Target.getTargetInfo.browserContextId 分隔 A／B／C。
-5. 用同 profile 的短暫 chrome://version 頁讀 profile_path 末段辨識目錄，完成即關閉辨識頁；不關原網站頁。
-6. 外部 Chrome 的 context 不屬助手所有，服務停止只斷線，不 close 使用者 context。
+### 背景服務
+
+| 檔案 | 責任 |
+| --- | --- |
+| manager.py | `Manager`：共用 Playwright、每 30 秒自動接回、關閉流程；`create_app` 提供本機 HTTP API（state、action、control、靜態頁）；`main`；`VERSION`。另外轉出舊名稱，讓舊程式和測試照常匯入 |
+| kuji_site.py | 網站網址與路徑常數、頁面內執行的 JS（FETCH_BOX_HTML、FETCH_QUEUE_JSON）、各階段標籤、`list_url`／`entry_url`／`parse_boxes`／`select_box`／`validate_config`、Cloudflare 相關文字與常數 |
+| account.py | `Account`：狀態、事件與持久化，開啟與接回 Chrome，開始（同一時間只會有一個）／停止／重設，監看新箱（`hunt`）。由下面四組功能合成 |
+| account_cloudflare.py | `CloudflareMixin`：偵測驗證、暫停、自動重新整理一次、通過後接續；`reload_allowed`（決定能不能 F5） |
+| account_queue.py | `QueueMixin`：入場限制頁、五分頁入場、進箱排隊、查詢前方人數、觀察隊伍 |
+| account_inventory.py | `InventoryMixin`：讀選箱列表、箱子明細、配率；售完或付款逾時後接續 |
+| account_requeue.py | `RequeueMixin`：輪到後走購入取消、退出入口、離箱後重新排隊 |
+| plain_chrome.py | 啟動或連接各帳號的專用 Chrome（`Runtime/profiles-plain-chrome/A～C`，CDP 埠 19231～19233） |
+| details.py | `READ_DETAIL` 讀取畫面上看得到的 DOM；解析自己的順位、籤數、各賞，並把「自己的順位」和「總等待人數」分開 |
+| cloudflare_pause.py | 只在看到明確的真人驗證文字或 `cf-mitigated: challenge` 時，才判定為需要驗證 |
+
+`Account` 的組成如下。這些分組只是把程式碼依功能分到不同檔案，狀態全部放在同一個 `Account` 物件上：
+
+```
+Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin)
+  account.py            狀態／開始／停止／監看
+  account_cloudflare.py 驗證
+  account_queue.py      入場／排隊
+  account_inventory.py  查箱／配率
+  account_requeue.py    離箱／重排
+```
+
+### 通知程序
+
+| 檔案 | 責任 |
+| --- | --- |
+| notifications.py | 輪詢服務狀態、發送 Webhook、事件去重；一般異常要持續 15 秒才判定；Cloudflare 驗證要持續 20 秒才發 DC 通知 |
+| discord_bot.py | Discord 手機遙控：在控制頻道維護一則遙控面板、處理按鈕和 `/遙控` 指令，只接受本人的使用者 ID 和指定頻道。詳見 DISCORD_REMOTE.md |
+
+### 測試與保留檔
+
+- `test_*.py`：離線測試，共 171 項。`test_properties.py` 是屬性與窮舉測試，對應 INVARIANTS.md。
+- `web/`：舊網頁面板，本機 API 仍會提供，自我檢查也會檢查；`browser-box-scan/`：舊的擴充套件；`*.bak`：歷史備份。這三者都不是現行入口。
+
+## 帳號與瀏覽器
+
+1. 每個帳號都由 `plain_chrome.connect_account_chrome` 啟動系統 Chrome：設定檔目錄獨立、只在本機開 CDP 埠（`127.0.0.1:19231+n`），然後透過 CDP 連上。不使用你日常的 Chrome 設定檔。
+2. 登入由你本人在該 Chrome 完成。程式不匯出、也不複製 Cookie；Cookie 只留在那個設定檔裡。
+3. 服務停止或重開時，只中斷連線，不會關掉 Chrome，排隊的分頁會保留。服務重新啟動後，依 `resume_mode` 自動接回原本的分頁：排隊中的繼續排隊，監看中的繼續監看，不換頁。
+4. Chrome 連線中斷但視窗還開著時，每 30 秒重試接回（`Manager.reattach_loop`）。
 
 ## 查箱、入場與排隊
 
-- 正常列表：page.evaluate(FETCH_BOX_HTML) 在該帳號頁內同源 fetch；credentials=include、cache=no-store、15 秒 AbortController。驗證 HTTP、回應網址、商品與驗證訊號後解析 HTML，查詢不 reload 整頁。
-- 新箱：最大流水號為基準，籤數精確相等才符合；每輪依 minSeconds/maxSeconds 隨機等待。找到後走網站既有進箱／排隊入口一次，結果不明先讀狀態。
-- 入場限制：明確「一時的」且 entryRefresh 開啟才建原頁加四助手頁。各頁獨立抖動；明確 429/503 冷卻共用。首個同商品成功頁接續，其餘只清理本次追蹤的助手頁。
-- 建助手頁必須從正確 profile 的原頁 window.open，再核對 browserContextId。共享 context.new_page 可能建錯 profile；直接 Target.createTarget 指定一般 profile 不支援。
-- 順位（v1.5.37待套用）：原分頁 POST SelectBoxDetail.aspx/GetLotteryBoxWaitCount，使用同頁身分與Cookie，解析d.your_waiting_no；約10秒輪詢。d可能是JSON字串或物件，拒絕空值、負數與非整數。
-- 庫存（v1.5.37待套用）：原分頁 GET 當前箱頁解析HTML，每180秒與手動按鈕更新；不是官方JSON庫存API，不整頁刷新。手動更新同時查順位。
-- 最新順位30秒內優先於靜態DOM；庫存source=api時不被DOM蓋回，切箱清除舊資料與優先時間。失敗保留上次值，每類錯誤事件最多每分鐘一筆；缺資料不推定0。驗證時停自動操作。
-- 讀到有效庫存0時恢復既有售完接續；診斷實站查詢時必須關閉autoResumeSoldOut，避免讀取測試觸發離箱。
-- Cloudflare：暫停自動操作、保留視窗，讓本人完成驗證。完成後由本人再啟動；不處理驗證碼或自動付款。
+- **選箱列表**：在帳號自己的分頁內執行 `FETCH_BOX_HTML`，以同源 fetch 讀取（帶 credentials、不用快取、15 秒逾時）。核對 HTTP 狀態、回應網址和驗證訊號後，用 `parse_boxes` 解析。不會整頁重新整理。
+- **新箱**：以目前看到的最大序號當基準，只有籤數完全相等的箱子才算符合。符合的箱子中，前方人數最少者優先；人數不明的排最後；人數相同時選最新的箱。每一輪在最短與最長秒數之間隨機等待。
+- **進箱**：找到箱子後，走網站原本的進箱或排隊入口，只送一次。結果不明時，先讀頁面狀態，不會重送。
+- **入場限制**：頁面明確出現「一時的」，而且有開啟五分頁選項時，在原分頁之外再開四個助手頁，各自隨機刷新。最先通過的頁面接手，其他助手頁關掉。
+- **前方人數**：原分頁每 10 秒 POST 一次 `GetLotteryBoxWaitCount`，讀取 `d.your_waiting_no`。
+- **籤數與配率**：原分頁每 180 秒 GET 目前箱頁並解析 HTML；手動或從 Discord 按「配率」時也會查。這不是官方 JSON 庫存 API。讀到有效的 0 張時，自動接著找新箱。
 
-主要階段：idle → watching → opening → submitting → waiting → ready。uncertain 表示狀態待確認；recovering 表示入場或離箱等待；leaving 為正式離箱。不能用 phase 名稱代替核對實際頁面。
+主要階段：`idle → watching → opening → submitting → waiting → ready`。另外有三個狀態：`uncertain` 表示要你確認狀態，`recovering` 表示正在等入場或離箱，`leaving` 表示正在正式離箱。不要只看階段名稱就下判斷，一律以實際頁面為準。
 
-## 輪到時離箱修正（服務 v1.5.35，尚待套用）
+## 離箱（輪到之後）
 
-READ_DETAIL 原本僅看 customAlert，會漏掉「可見 lbMoveToCartFlow＋N分以内にくじを引いてください」的輪到頁。新來源已補上。
+- 還沒輪到：用網站排隊用的退出入口離開，回到同一商品的列表後繼續監看。
+- 已經輪到同一箱：不走排隊用的退出入口，改走「輪到提示 → 購入入口 → 訂單確認頁的購入キャンセル → はい → 回到同商品列表」，再繼續監看。輪到提示或購入入口還沒出現時，每秒重看，最多等 10 秒；等不到就不點，並提示你。
+- 不選籤、不付款。送出取消前會再核對一次訂單內容；結果不明的取消不會重送。取消後最多等 45 秒。
+- 同一帳號同時只會有一個離箱任務；處理中再按一次不會產生第二個。
+- 自動接續遇到輪到頁或訂單頁時一律不點。只有你本人按「離箱」，才會走購入取消。
 
-- 有正式退出入口：沿用單次退出與確認，核對返回同商品列表後監看。
-- 輪到且沒有退出入口：leave_and_requeue 改啟動 wait_turn_then_requeue 背景等待，phase=recovering，可停止。
-- 網站釋放名額並返回同商品列表，或重新提供退出入口，才接續監看；不再 goto 列表後假設已退出。
-- 只確認原本已辨識的 paymentTimeout 提示，未知彈窗不自動同意；商品／箱號改變或驗證會停止。
+## Cloudflare
 
-這不保證立即放棄名額，也不保證網站會自動返回；完整倒數後接續尚未實站確認。
+1. 在選箱頁監看或排隊中遇到驗證時，3 秒後自動重新整理一次，然後等網站自己的檢查，最多約 60 秒。同一帳號 5 分鐘內只會自動重整一次。
+2. 通過的話，就自動接著原本的工作。沒通過，就暫停自動操作，並通知你（DC 和本機彈窗）。
+3. 通知之後持續讀頁面，但不點任何東西；等你完成驗證，就自動接續。
+4. 輪到頁和訂單頁一律不自動重新整理。Discord 的「重整」按鈕只在箱頁、而且是待命或排隊中時才出現（`reload_allowed`）。已知例外：Cloudflare 暫停期間如果收到輪到通知，按鈕仍會出現（INVARIANTS.md 的 INV-A1b）；本人已決定不修。
 
 ## 通知與去重
 
 | 事件 | 時機 | 去重方式 |
 | --- | --- | --- |
-| 輪到你／順位門檻／售完 | 符合條件時 | 沿用既有工作事件鍵與設定的重複間隔 |
-| 一般 uncertain | 同帳號、同箱、同 note 持續 15 秒 | 帳號＋商品＋箱號組鍵，跨 startedAt／重排沿用；恢復即取消待發 |
-| Cloudflare DC | 明確驗證 note 出現 | 帳號＋該次事件 at，同次只發一次 |
-| Cloudflare 彈窗 | GUI 輪詢發現且開關開啟 | 與 DC 共用事件鍵，另存本機提示紀錄；不受 DC 總開關影響 |
-| 通過入場限制 | 仍是可選事件 | 依 entryPassedAt；作者本機已停用，非刪除程式功能 |
+| 輪到你／順位門檻／售完 | 符合條件時 | 依工作事件鍵與設定的重複間隔 |
+| 一般 uncertain | 同一帳號、同一箱、同一則備註持續 15 秒 | 以帳號＋商品＋箱號為鍵，重排後沿用；恢復正常就取消待發 |
+| Cloudflare DC | 驗證畫面持續 20 秒 | 以帳號＋這次事件為鍵，同一次只發一次 |
+| Cloudflare 彈窗 | 主視窗輪詢時發現，而且開關有開 | 和 DC 共用事件鍵；另外記錄本機提示 |
 
-repeat_enabled=false 時同箱一般異常不因重排重新提醒；true 時仍按設定間隔重複。一般異常穩定判定使用 monotonic；不延遲 Cloudflare、輪到或售完。DC 送達不明不自動重送；僅明確限速依回應重試。
+DC 是否送達不明時，不會自動重送。只有在明確被限速時，才依回應內容重試。
 
-## 本機持久資料與交付界線
+## Discord 遙控
 
-Runtime 的 job-A/B/C.json 保存任務與設定檔目錄；events-A/B/C.jsonl 保存事件。discord.json、discord-events.json、cloudflare-popups.json 分別保存通知設定、傳送去重與彈窗去重。panel-session.json 是本機 API 憑證。
+- 通知程序內的 `DiscordBot` 從家裡主動連到 Discord Gateway，收到按鈕事件後，轉呼叫本機 API。家裡不開任何對外連接埠。
+- 只接受設定好的本人使用者 ID 和控制頻道。按「離箱」後，要在 60 秒內再按一次確認。
+- 遙控面板每 10 秒檢查一次，如果頻道裡有比它新的訊息，就把面板重新貼到最下方。
+- 連線方式的細節請看 DISCORD_REMOTE.md。
 
-服務僅監聽 loopback；先 bind 埠再發布憑證，避免重複啟動覆寫 token。GUI 以已認證探測尋找既有 Runtime。獨立執行通常使用 LocalAppData/KujiDesk，本機來源可明確指定既有 Runtime。
+## 本機資料與交付界線
 
-所有 Runtime、登入、Cookie、Webhook、token 和個人執行紀錄不得放入 EXE、分享 ZIP 或 GitHub。來源、EXE、正在執行的程序與 GitHub 標籤必須分開核對。
+- Runtime 內的檔案：
+  - `job-A/B/C.json`：任務、設定、接續模式。
+  - `events-A/B/C.jsonl`：事件紀錄。
+  - `discord.json`、`discord-events.json`、`cloudflare-popups.json`：通知設定與去重紀錄。
+  - `panel-session.json`：本機 API 的憑證。
+  - `profiles-plain-chrome/`：各帳號專用的 Chrome 設定檔。
+- 服務只監聽 loopback。先佔用連接埠，再發布 token，避免重複啟動時把 token 覆寫掉。
+- 不能放進 EXE、分享 ZIP 或 GitHub 的東西：所有 Runtime、登入資料、Cookie、Webhook、Bot 權杖、token 與個人執行紀錄。
+- 來源、EXE、正在執行的程序和 GitHub 標籤，要分開核對。

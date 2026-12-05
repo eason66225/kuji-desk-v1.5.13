@@ -72,25 +72,6 @@ class Manager:
                     await account.reattach()
             await asyncio.sleep(REATTACH_SECONDS)
 
-    def browser_disconnected(self, browser):
-        if self.attached_browser is not browser:
-            return
-        self.attached_browser = None
-        self.profile_directories.clear()
-        for account in self.accounts.values():
-            if account.context is None and account.page is None:
-                continue
-            account.cancel.set()
-            for task in (account.task, account.soldout_task):
-                if task and not task.done():
-                    task.cancel()
-            account.entry_pending = False
-            account.context = account.page = None
-            account.phase = 'uncertain' if account.target else 'closed'
-            account.note = 'Chrome 連線已中斷，請按連接 Chrome 後重新確認網站狀態。'
-            account.event(account.note)
-            account.persist()
-
     async def shutdown(self):
         # Finish queues before shutdown: stopping the browser driver can close
         # managed windows or interrupt the website's queue connection.

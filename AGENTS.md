@@ -15,7 +15,7 @@
 | 目標 | Windows 桌面總控，管理最多三個本人已登入的 Chrome 設定檔，監看新滿箱並接續網站排隊 |
 | 型態 | **本機 Windows 桌面應用，非網頁應用、無雲端後端** |
 | 技術棧 | Python 3.13 / Tkinter / Playwright 1.65.2（CDP 接管既有 Chrome）/ aiohttp 3.14.5 / BeautifulSoup 4.15.0 |
-| 版本 | UI／分享包 **1.5.34**；服務相容 **VERSION=1.5.30**（刻意分離，不是故障） |
+| 版本 | 來源 **1.5.60**（manager.VERSION＝ui_client.VERSION＝native_ui.UI_VERSION，三處一起改）；GitHub 公開 Release **1.5.34** |
 | 入口 | `source/desktop.py` |
 | 部署 | 本機執行 + GitHub Release 發布 EXE。**不使用任何雲端服務**（人類 2026-11-25 決定不採用 Vercel / Firebase） |
 | 專案負責人（人類） | eason66225 — 擁有最終決定權 |
@@ -99,7 +99,7 @@
 ├── KujiDesk.exe     ← v1.5.13 保存檔，**不可覆蓋、不可刪除**
 ├── SHA256SUMS.txt   ← 上述 EXE 的校驗值
 ├── source/          ← 製作A 專屬（程式碼、測試、歷史備份、研究工具）
-│   ├── desktop.py manager.py native_ui.py notifications.py …
+│   ├── desktop.py manager.py kuji_site.py account*.py native_ui.py ui_client.py notifications.py discord_bot.py …
 │   ├── AGENTS.md AI_CONTEXT.md HANDOFF.md  ← 技術規範與歷史，只讀參考
 │   └── 使用說明.md
 ├── design/          ← 設計B
@@ -184,7 +184,7 @@
 
 ### 9.1 動工前先盤點影響範圍
 
-改任何函式前，先找出所有呼叫端、測試、fixture、設定與對外介面，並評估會不會影響使用者正在進行的監看或隊伍。本專案的 `manager.py` 有 1600 餘行且與 Tk 介面、通知程序共用狀態，跳過這一步的改動風險極高。
+改任何函式前，先找出所有呼叫端、測試、fixture、設定與對外介面，並評估會不會影響使用者正在進行的監看或隊伍。本專案的帳號流程（`account*.py`，合成同一個 Account）與 Tk 介面、通知程序共用狀態，跳過這一步的改動風險極高。
 
 ### 9.2 階梯：停在第一個可行的選項
 

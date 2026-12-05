@@ -60,7 +60,7 @@
 - 測試 `test_counterexample_reload_on_turn_after_cloudflare_pause` 目前斷言的是錯誤的現狀。修正後要把最後一行改為 `assertFalse`。
 - **本人決定（2026-12-05）：不修。** 輪到頁有沒有重整按鈕不重要。程式維持原樣，測試保留，作為行為紀錄。
 
-## 可刪除的候選（尚未刪除）
+## 已刪除的未使用程式碼（2026-12-05，本人同意）
 
 | 項目 | 行數 | 依據 |
 |---|---|---|
@@ -69,4 +69,4 @@
 | `probe_queue_api.py`、`hold_research_browser.py`、`research_protocol.py` | 約 140 | 研究用工具，只在 HANDOFF 被提到，打包與執行都用不到 |
 | `web/`（index.html、app.js、style.css） | — | **不建議刪**：`desktop.py --self-test` 會檢查這些檔案，本機 API 也提供這些頁面 |
 
-合計約 166 行，大約是主程式的 4%。
+前三項已刪除，共 167 行（包含 account_inventory.py 因此不再需要的 `import html`）；`web/` 保留。

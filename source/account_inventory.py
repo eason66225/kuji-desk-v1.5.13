@@ -1,6 +1,5 @@
 """Account 的查箱與查配率：讀選箱列表、箱子明細、配率，以及售完或付款逾時後接續。"""
 import asyncio
-import html
 import time
 from bs4 import BeautifulSoup
 from details import READ_DETAIL, parse_detail_html, parse_detail_text
@@ -53,15 +52,6 @@ class InventoryMixin:
         signal['ahead'] = (self.queue_ahead if self.matches_target() and urlparse(signal.get('url', self.page.url)).path == DETAIL_PATH and now()-self.metrics.get('queueApiAt', 0) < 30000
                            else info['ahead'])
         return signal
-
-    def log_inventory_response(self, html, status, path):
-        # Log only response categories; never HTML, cookies, user IDs or URL queries.
-        soup = BeautifulSoup(html or '', 'html.parser')
-        text = soup.get_text(' ', strip=True)
-        login = bool(soup.select('input[type="password"]')) or 'Login' in (path or '')
-        limited = ('一時的' in text or 'アクセスを制限' in text) and '残りくじ' not in text
-        kind = '登入頁' if login else '疑似暫時限制頁' if limited else '缺少可辨識庫存欄位'
-        self.event(f'籤數回應診斷：HTTP {status}；{kind}；包含剩餘籤數文字={"是" if "残りくじ" in text else "否"}')
 
     async def query_inventory_api(self):
         if self.cloudflare_paused or self.phase in {'watching','opening','leaving'}:

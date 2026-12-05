@@ -1,5 +1,12 @@
 # Kuji Desk AI 接手摘要
 
+## 2026-12-06 現況（優先於下方所有歷史段落）
+- 來源 v1.5.60，分支 feature/T-021；GitHub 公開 Release 仍是 v1.5.34。換版與實站狀態以根目錄 HANDOFF.md 的最新紀錄為準，不要依本檔的歷史段落推測。
+- T-027：manager.py 拆成 kuji_site.py、account.py 與 account_cloudflare／queue／inventory／requeue.py；Client 移到 ui_client.py。模組表見 ARCHITECTURE.md。
+- T-028：INVARIANTS.md 加上 test_properties.py。已刪除未使用的 Manager.browser_disconnected、log_inventory_response 與三個研究工具。
+- 升版要同時改三處：manager.VERSION、ui_client.VERSION、native_ui.UI_VERSION。
+- 測試：venv Python 執行 `-m unittest discover -s . -p "test_*.py"`，共 171 項，要先取得本人同意。下方「近期未跑離線測試」等字句已過時。
+
 ## 2026-12-04 UI v1.5.47（服務46）：切回應從背景彈出
 - 人類回報46切回仍不符預期；47移除只授予前景權限的ASFW_ANY，改在Tk主執行緒直接啟用已核對帳號的Chrome HWND，還原最小化並確認實際前景。不改服務。
 - 4項離線回歸經本人同意全通過（0.006秒）。唯讀實機查找A/B/C各取得唯一且不同的HWND／PID，未執行真實置前。GUI47已套用；服務46及PID81996未變，三帳號opened。實機置前待本人驗收，見根目錄HANDOFF H-061。
@@ -74,7 +81,7 @@
 
 ## 開發入口與命令
 
-- 來源 desktop.py；GUI native_ui.py；本機服務與 Account 流程 manager.py；DOM 解析 details.py；通知 notifications.py。完整資料流和函式見 ARCHITECTURE.md。
+- （2026-12-06 起）入口 desktop.py；主視窗 native_ui.py＋ui_client.py；服務 manager.py；帳號流程 account*.py；網站常數與解析 kuji_site.py；DOM 解析 details.py；通知 notifications.py＋discord_bot.py。完整資料流見 ARCHITECTURE.md，命令見 README.md。
 - 本機使用 ../../Runtime/kuji-manager/venv/Scripts/python.exe；可攜來源依 README 建立 .venv。
 - 語法：python -m py_compile manager.py native_ui.py notifications.py details.py desktop.py build_exe.py
 - 分享打包：python build_exe.py --share，最新輸出 ../KujiDesk-share-v1.5.37/KujiDesk.exe。
