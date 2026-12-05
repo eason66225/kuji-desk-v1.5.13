@@ -31,7 +31,7 @@
   "service_runtime.py": "da7b9cc0615d10db9b967b2fe13d787b469955ad347387c835d2a4b4c7268e1f",
   "start.cmd": "8aaddc09ba1fae6cf1c15fb59a05b97b50b6a03b3e9635afd2d6c5fbcfa4276c",
   "test_entry_tabs.py": "584eaa098cb2bfc20c6f776c1041103d420878ab9ecfdc04f7149d60eaa12213",
-  "test_manager.py": "3cadcd81405d567ecf5206102cf5ea147978d4517beaf1928a17a0db86a637f8",
+  "test_manager.py": "d7bba4ec5b9fbf15b84a19755b217a112f94f7eba5dd4e49708c9ed55d17e5e1",
   "test_native_product_url.py": "510599300b912f522490598b5daafae71a1be5572887eff98ccd031141d2c704",
   "test_notifications.py": "de882507f732c5d9ac532b1441833738104beaf74bd396c8f0ed89d898141b95",
   "test_plain_chrome.py": "36d601ad0c61e848f53a6200257261c39d1b8230f0c8d73025ddfb9499532a67",

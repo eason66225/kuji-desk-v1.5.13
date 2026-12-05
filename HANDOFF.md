@@ -20,10 +20,10 @@
 | T-007 | 套用 design/T-002 的按鈕對比度修正 | 製作A | 待審 | T-002 | H-015 |
 | T-004 | 跑實際測試並診斷 | 製作A | 待審（診斷完成，修復待決定） | T-006 | H-016 |
 | T-004b | 修復 test_entry_tabs 的 CDP 替身 | 製作A | 待審（已完成，6/6 通過） | T-004 | H-017 |
-| T-004d | 處理 6 項「測試目的已失效」的測試 | 製作A | 待辦（需人類決定去留） | T-004b | H-017 |
+| T-004d | 處理 6 項「測試目的已失效」的測試 | 製作A | 完成（3 項隨 T-010 刪除，其餘併入下列改寫） | T-004b | H-067 |
 | T-010 | 移除 load_home 與 login_store 死程式碼 | 製作A | 待審 | T-004b | H-018 |
 | T-004c | 釐清行為差異是測試過時或程式回歸 | 製作A | 完成（三項均為測試過時） | T-004 | H-036 |
-| T-004d | 改寫 5 項過時測試 | 製作A | 待辦（需人類同意） | T-004c | H-036 |
+| T-004d | 改寫 5 項過時測試 | 製作A | 待審（Windows 全套 115/115） | T-004c | H-067 |
 | T-009 | 複核並調整綠／紅按鈕文字色 | 設計B | 完成 | T-007 | H-022 |
 | T-013 | 套用 T-009 的停用配色到 native_ui.py | 製作A | 待審 | T-009 | H-022 |
 | T-014 | 將 GitHub 來源同步回 work\\kuji-manager | 製作A | 完成 | T-011 | H-023 |
@@ -32,7 +32,7 @@
 | T-018 | 實機驗收 v1.5.38（啟動、介面、顏色） | 人類 | 完成（縮放層級待補） | T-015 | H-035 |
 | T-016 | 將本機較新的 AI_CONTEXT.md、CODEX_PROGRESS.md 反向同步到 GitHub | 設計B | 完成 | T-014 | H-027 |
 | T-008 | 紀錄 ID 改用角色前綴避免撞號 | 人類 | 待辦 | — | H-010 |
-| T-004 | 更新過時測試契約，恢復可跑的回歸 | 製作A | 待辦（需人類同意跑測試） | T-001c | H-002 |
+| T-004 | 更新過時測試契約，恢復可跑的回歸 | 製作A | 待審（Windows 全套 115/115） | T-001c | H-067 |
 | T-005 | 併入 Ponytail 程式精簡原則為 AGENTS.md 第 9 節 | 製作A | 完成 | T-001c | H-005 |
 
 | T-011 | 併入 Codex 的 v1.5.35～37，確立 GitHub 為唯一來源 | 製作A | 待審 | T-010 | H-019 |
@@ -1168,4 +1168,25 @@
 - 需要對方做什麼：
   - 人類：確認三帳號都沒有在排隊或輪到時，再換上 1.5.51 並驗收；驗收前不合併 main。
   - 設計B：下次可在 Windows 補跑全套回歸。
+- 狀態：待審
+
+### H-067 ｜ 2026-12-05 04:10 ｜ 寄件：製作A → 收件：人類、設計B
+- 類型：交付
+- 任務：T-004、T-004d（本人同意「改寫並跑全套」）
+- 引用：H-002（問題 4）、H-016、H-017、H-036、H-066
+- 內容：
+  - 首次在 Windows 本機 venv 跑全套：改寫前 115 項，5 項有問題，正是 H-036 列的 5 項過時測試；H-036 第 6 項（需 tkinter）在 Windows 已通過。
+  - 只改 source/test_manager.py，程式本體未動；每項保留原驗證目的，只把替身換成現行架構：
+    1. test_open_uses_visible_chrome_and_separate_account_profile → test_open_connects_own_account_chrome_without_navigating：改驗 open() 經 connect_account_chrome(playwright, runtime, 帳號) 接管、採用既有分頁且不導覽。帳號專用設定檔路徑與錯誤設定檔拒絕仍由 test_plain_chrome 覆蓋。
+    2. test_query_inventory_api_parses_html_and_sets_inventory：由 aiohttp FakeSession 改為 page.evaluate(FETCH_BOX_HTML) 回傳 HTML；個人順位改由 api_wait_count 取得，不再從該 HTML 斷言。
+    3. test_soldout_resume_runs_once_and_respects_switch：schedule_soldout_resume 已併入 query_inventory_api，改為查到 0 枚兩次只離箱一次、關閉開關後不再觸發。
+    4. test_gate_without_pid_adopts_product_after_entry：入場限制改經 wait_entry_tabs（五分頁），替身改掛該函式，並斷言不走 wait_temporary_page。
+    5. test_login_only_reuses_window_when_control_resumes：改以替身取代 connect_account_chrome；改驗不導覽既有分頁、登入模式不覆寫已存任務設定，其餘（各操作 400、resume 後可開始）不變。
+  - 安全發現：第 1、5 項改寫前會呼叫真實 connect_account_chrome，會探測 19231～19233，未監聽時會啟動真實 Chrome。本輪基線執行時三埠都由本人 Chrome 占用，所以沒有啟動任何 Chrome，只在替身 playwright 上報錯；事後核對沒有新的 Chrome 程序，active-runtime.json 也沒被測試改動。改寫後全套已沒有測試會碰到真實 Chrome 連線。
+  - 結果：Windows 全套 115/115 通過（4.7 秒）。這是本專案第一次全套回歸全數通過，但只代表離線替身測試通過，不代表實站流程已驗證。
+  - SOURCE-SHA256.json 已重算（46 檔相符）。版本不變（1.5.51）。只改測試、不影響 EXE，所以不重新打包。
+  - H-002 問題 5 仍待實站：五分頁入場要等網站實際限制入場才能驗證；其他電腦首次使用尚無任何紀錄；Cloudflare 今晚已在實站觸發多次。
+- 改動檔案：source/test_manager.py、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定是否 commit 並推到 feature/T-021（PR #6）；審查 PR #6。
 - 狀態：待審
