@@ -1659,3 +1659,20 @@
 - 需要對方做什麼：
   - 人類：實測 1.5.61；有問題直接回報。決定是否 commit 推送升版。
 - 狀態：完成（待本人實測）
+
+### H-099 ｜ 2026-12-06 01:20 ｜ 寄件：製作A → 收件：人類
+- 類型：發布
+- 任務：T-028
+- 內容：
+  - 依本人「合併並發布」：
+    - 先把 README、AGENTS.md、AI_CONTEXT 的公開版本改為 v1.5.61（只改文件），commit d0396c8。
+    - main 從 e1ee908 快轉合併到 d0396c8，與 feature/T-021 相同，共 32 個 commit。
+    - 推送 annotated tag v1.5.61。
+  - Release：內建瀏覽器沒有登入 GitHub，依本人「用 git 憑證發布」，以 git credential fill 取得 git 已存的憑證，只在單次腳本內使用，沒有顯示、沒有存檔。透過 GitHub API 建立 Release「v1.5.61 結構整理版」並設為 latest，發布說明取自 build-1.5.61\release-notes-v1.5.61.md。附件 KujiDesk-v1.5.61.zip，58,159,675 bytes。
+  - 核對：匿名下載附件，SHA-256 9eb3c7a896241f3661b3c6a676e3b08d01ca89ed6792077922844ec3003ef1ea，與本機相符；releases/latest 指向 v1.5.61。zip 內 KujiDesk.exe 的 SHA-256 為 0ea3c72b…823e4a（同 H-098）。
+  - 注意：tag 指向的 d0396c8 比打包所用的來源多一個純文件 commit，程式碼完全相同。
+  - Release：https://github.com/eason66225/kuji-desk-v1.5.13/releases/tag/v1.5.61
+- 改動檔案：README.md、AGENTS.md、source/AI_CONTEXT.md、SOURCE-SHA256.json（d0396c8）、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在 GitHub 確認 Release 頁面；實測 1.5.61。
+- 狀態：完成
