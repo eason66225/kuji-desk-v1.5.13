@@ -27,6 +27,8 @@ def parse_detail_text(text):
 
 
 READ_DETAIL = r'''() => {
+  // The page can be mid-reload (no body yet); report it instead of throwing.
+  if (!document.body) return {url:location.href, loading:true, text:''};
   const visible = e => !!e && e.getClientRects().length > 0;
   const alert = document.querySelector('#customAlert');
   const waiting = document.querySelector('#waitingNo');

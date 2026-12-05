@@ -51,7 +51,7 @@ from plain_chrome import connect_account_chrome
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.46'
+VERSION = '1.5.51'
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -180,6 +180,16 @@ class CloudflarePaused(ValueError):
     pass
 
 
+# Must differ from notifications.CLOUDFLARE_NOTICE: while the single automatic reload
+# runs, no Discord message or popup is sent. Only a failed reload uses that notice.
+CLOUDFLARE_RELOAD_NOTE = 'Cloudflare 驗證出現，3 秒後自動重新整理一次（不重複）。'
+# shortcut: 這句必須與 notifications.py 的 CLOUDFLARE_NOTICE 完全一致，
+# 否則 Cloudflare 通知的比對會失效；兩邊要一起改，未來應抽成共用常數。
+CLOUDFLARE_PAUSE_NOTE = 'Cloudflare 要求真人驗證，自動監看已暫停。'
+CLOUDFLARE_RELOAD_CHECKS = 30   # x 2 s: the site's own check sometimes needs well over 20 s.
+CLOUDFLARE_WATCH_CHECKS = 60    # x 5 s: after the notice, keep reading (never clicking) for 5 min.
+
+
 class Account:
     def __init__(self, manager, ident):
         self.manager, self.id = manager, ident
@@ -207,6 +217,8 @@ class Account:
         self.next_check = None
         self.entry_pending = False
         self.cloudflare_paused = False
+        self.cloudflare_reload_at = 0
+        self.cloudflare_task = None
         self.entry_cooldown_until = 0.0
         self.entry_passed_at = None
         self.cancel = asyncio.Event()
@@ -412,16 +424,121 @@ class Account:
         if not requires_cloudflare_verification(text, headers):
             return
         if not self.cloudflare_paused:
+            # Only plain list watching or a queue that has not reached the turn may reload;
+            # the site forbids reloading on the turn/order pages. One try per 5 minutes.
+            resume = {'watching':'watch', 'waiting':'queue'}.get(self.phase)
+            reload = bool(resume) and now() - self.cloudflare_reload_at >= 300000
             self.cloudflare_paused = True
             self.entry_pending = False
             self.cancel.set()
             self.phase = 'uncertain' if self.target else 'idle'
-            # shortcut: 這句必須與 notifications.py 的 CLOUDFLARE_NOTICE 完全一致，
-            # 否則 Cloudflare 通知的比對會失效；兩邊要一起改，未來應抽成共用常數。
-            self.note = 'Cloudflare 要求真人驗證，自動監看已暫停。'
+            if reload:
+                self.cloudflare_reload_at = now()
+                self.note = CLOUDFLARE_RELOAD_NOTE
+            else:
+                self.pause_for_cloudflare(persist=False)
+            if resume:
+                self.cloudflare_task = asyncio.get_running_loop().create_task(
+                    self.recover_after_cloudflare(resume, reload))
             self.persist()
             self.event(self.note)
         raise CloudflarePaused(self.note)
+
+    def pause_for_cloudflare(self, persist=True):
+        self.note = CLOUDFLARE_PAUSE_NOTE
+        if persist:
+            self.persist()
+            self.event(self.note)
+
+    def cloudflare_page(self):
+        page = self.page
+        if (not page or page.is_closed() or urlparse(page.url).netloc != 'on-line.1kuji.com'
+                or urlparse(page.url).path not in {LIST_PATH, DETAIL_PATH}):
+            return None
+        return page
+
+    async def resume_after_cloudflare(self, resume):
+        if resume == 'queue':
+            await self.inspect_current()
+        else:
+            await self.start(self.config)
+        if self.cloudflare_paused:
+            raise CloudflarePaused('接續時仍需驗證')
+
+    async def recover_after_cloudflare(self, resume, reload):
+        """Only for list watching or a queue before the turn (never the turn/order pages).
+        Press F5 once like the person would and give the site's own check up to ~60 s;
+        only then notify. After the notice keep reading the page (never clicking) for
+        5 minutes and resume once if the challenge is gone."""
+        try:
+            if reload:
+                try:
+                    await asyncio.sleep(3)
+                    async with self.lock:
+                        if not self.cloudflare_paused or self.note != CLOUDFLARE_RELOAD_NOTE:
+                            return  # The person already acted (inspect, restart, stop).
+                        page = self.cloudflare_page()
+                        if page is None:
+                            raise CloudflarePaused('頁面不在選箱或箱頁')
+                        self.event('Cloudflare 驗證：自動重新整理一次')
+                        await page.reload(wait_until='domcontentloaded', timeout=20000)
+                        for _ in range(CLOUDFLARE_RELOAD_CHECKS):
+                            await asyncio.sleep(2)
+                            if not requires_cloudflare_verification(await page.inner_text('body')):
+                                break
+                        else:
+                            raise CloudflarePaused('重新整理後仍需驗證')
+                        await self.resume_after_cloudflare(resume)
+                        self.event('Cloudflare 驗證已自動通過，已接續原本工作')
+                        return
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    if self.note != CLOUDFLARE_RELOAD_NOTE and not isinstance(error, CloudflarePaused):
+                        return
+                    self.cloudflare_paused = True
+                    if self.phase not in {'idle', 'uncertain'}:
+                        self.phase = 'uncertain' if self.target else 'idle'
+                    self.pause_for_cloudflare()
+            await self.watch_cloudflare_cleared(resume)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+        finally:
+            if self.cloudflare_task is asyncio.current_task():
+                self.cloudflare_task = None
+
+    async def watch_cloudflare_cleared(self, resume):
+        for _ in range(CLOUDFLARE_WATCH_CHECKS):
+            await asyncio.sleep(5)
+            if not self.cloudflare_paused or self.note != CLOUDFLARE_PAUSE_NOTE:
+                return  # The person already acted (inspect, restart, stop, start).
+            page = self.cloudflare_page()
+            if page is None:
+                continue
+            try:
+                if requires_cloudflare_verification(await page.inner_text('body')):
+                    continue
+            except PlaywrightError:
+                continue  # Mid-reload; read again next round.
+            async with self.lock:
+                if (not self.cloudflare_paused or self.note != CLOUDFLARE_PAUSE_NOTE
+                        or self.cloudflare_page() is None):
+                    return
+                self.event('Cloudflare 驗證畫面已消失，自動重新查看並接續一次')
+                try:
+                    await self.resume_after_cloudflare(resume)
+                except Exception as error:
+                    self.cloudflare_paused = True
+                    if self.phase not in {'idle', 'uncertain'}:
+                        self.phase = 'uncertain' if self.target else 'idle'
+                    self.note = CLOUDFLARE_PAUSE_NOTE
+                    self.persist()
+                    self.event('自動接續未完成，維持暫停：'+str(error)[:160])
+                    return
+                self.event('Cloudflare 驗證已通過，已接續原本工作')
+            return
 
     async def wait_temporary_page(self, entry_only=False, page=None):
         """Retry only a temporary error page, never an established queue."""
@@ -1160,6 +1277,9 @@ class Account:
 
     async def read_detail(self):
         signal = await self.page.evaluate(READ_DETAIL)
+        if signal.get('loading'):
+            # Same outcome as the old script error, so every caller keeps its error path.
+            raise PlaywrightError('頁面仍在載入')
         self.check_cloudflare(signal.get('text', ''))
         info = parse_detail_text(signal.get('text', ''))
         self.exit_available = bool(signal.get('exitVisible'))
@@ -1253,7 +1373,9 @@ class Account:
                 self.event('確認付款逾時取消，單次確認後重新排隊')
                 await self.page.locator('#customAlert .ok-button').click(timeout=5000, no_wait_after=True)
                 await self.page.wait_for_url(lambda value: urlparse(str(value)).path == LIST_PATH
-                    and parse_qs(urlparse(str(value)).query).get('pid',[''])[0] == pid, timeout=15000)
+                    and parse_qs(urlparse(str(value)).query).get('pid',[''])[0] == pid,
+                    wait_until='commit', timeout=15000)
+                await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
                 signal = await self.read_detail()
                 if signal.get('exitVisible') or signal.get('ahead') is not None or signal.get('ready'):
                     raise ValueError('仍有有效隊伍，停止自動重排。')
@@ -1304,6 +1426,59 @@ class Account:
                 self.persist()
         self.event('已執行整頁重新整理（F5），未點網站庫存更新按鈕')
 
+    def same_box_detail(self, first, second):
+        """True when both URLs are the same product's same box detail page."""
+        a, b = urlparse(first), urlparse(second)
+        qa, qb = parse_qs(a.query), parse_qs(b.query)
+        return (a.path == b.path == DETAIL_PATH and b.scheme == 'https' and b.netloc == 'on-line.1kuji.com'
+                and qa.get('pid') == qb.get('pid') and qa.get('lbdid') == qb.get('lbdid'))
+
+    @staticmethod
+    def describe_url_change(first, second):
+        # Diagnostic only: path and parameter names, never full query values.
+        a, b = urlparse(first), urlparse(second)
+        qa, qb = parse_qs(a.query), parse_qs(b.query)
+        same = lambda key: '同' if qa.get(key) == qb.get(key) else '不同'
+        return (f'前 {a.path}?{",".join(sorted(qa))}；後 {b.netloc}{b.path}?{",".join(sorted(qb))}；'
+                f'pid {same("pid")}、lbdid {same("lbdid")}')
+
+    async def read_loaded_detail(self, attempts=5):
+        """Read the page only once it has content; a reload in progress is retried."""
+        for attempt in range(attempts):
+            try:
+                await self.page.wait_for_load_state('domcontentloaded', timeout=5000)
+                return await self.read_detail()
+            except (PlaywrightError, PlaywrightTimeoutError):
+                await asyncio.sleep(1)
+        raise ValueError('網頁一直在載入，未點任何按鈕；請等畫面出現後再按一次。')
+
+    async def wait_turn_screen(self, attempts=10):
+        """The turn is known but the notice / purchase entry is not shown yet (the site
+        switches screens right after the turn). Wait for it; never fall back to the exit."""
+        for _ in range(attempts):
+            await asyncio.sleep(1)
+            signal = await self.read_loaded_detail()
+            if signal.get('ready'):
+                return signal
+        raise ValueError('已輪到你，但輪到提示與購入入口都沒有出現；未點任何按鈕，請確認畫面後再按一次離箱。')
+
+    async def wait_returned_list(self, config):
+        # After the single confirmation click the site sometimes needs well over 15 s to
+        # return (observed 13–18 s). Wait longer; on timeout never click again: the caller
+        # re-reads the actual page and restarts only on the same product's list.
+        try:
+            await self.page.wait_for_url(lambda url: urlparse(str(url)).netloc == 'on-line.1kuji.com'
+                and urlparse(str(url)).path == LIST_PATH
+                and parse_qs(urlparse(str(url)).query).get('pid',[''])[0] == config['pid'],
+                wait_until='commit', timeout=45000)
+            await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
+        except PlaywrightTimeoutError:
+            if urlparse(self.page.url).path == DETAIL_PATH:
+                # Seen live: after one cancel the site went back to the box page with the
+                # turn still held. Never cancel twice on our own; the person decides.
+                raise ValueError('網站取消後回到原箱頁，可能仍是你的回合；未再點擊，請確認畫面後再按一次離箱。')
+            self.event('網站返回選箱列表超過 45 秒，改依目前頁面判斷，不重送')
+
     def matches_target(self):
         if not self.page or not self.target:
             return False
@@ -1329,8 +1504,12 @@ class Account:
                     raise ValueError('輪到提示內容不符，未自動確認。')
                 await alert.locator('.ok-button').click(timeout=8000, no_wait_after=True)
                 await alert.wait_for(state='hidden', timeout=8000)
-            if self.page.url != before:
-                raise ValueError('輪到確認後頁面已變更，請重新查看。')
+                await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
+            # The site may reload or adjust the URL after the turn notice; accept it only
+            # while it is still the same product's same box.
+            if not self.same_box_detail(before, self.page.url):
+                raise ValueError('輪到確認後已不是同一箱，請重新查看。（'+self.describe_url_change(before, self.page.url)+'）')
+            before = self.page.url
             purchase = self.page.locator('[id$="_lbMoveToCartFlow"]')
             await purchase.wait_for(state='visible', timeout=8000)
             if await purchase.count() != 1 or not await purchase.is_visible():
@@ -1340,7 +1519,7 @@ class Account:
             self.event('依手動離箱要求進入訂單確認頁，僅為使用網站取消入口')
             await purchase.click(timeout=8000, no_wait_after=True)
             await self.page.wait_for_url(lambda url: urlparse(str(url)).netloc == 'on-line.1kuji.com'
-                and urlparse(str(url)).path == ORDER_PATH, timeout=15000)
+                and urlparse(str(url)).path == ORDER_PATH, wait_until='commit', timeout=15000)
         await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
         await self.read_detail()  # Preserve the existing verification pause.
         current = urlparse(self.page.url)
@@ -1361,9 +1540,7 @@ class Account:
             raise ValueError('取消確認期間頁面或商品已變更，未送出取消。')
         self.event('確認網站購入取消（僅一次），等待返回同商品選箱列表')
         await dialog.locator('[id$="_lbCancel"]').filter(has_text=re.compile(r'^\s*はい\s*$')).click(timeout=8000, no_wait_after=True)
-        await self.page.wait_for_url(lambda url: urlparse(str(url)).netloc == 'on-line.1kuji.com'
-            and urlparse(str(url)).path == LIST_PATH
-            and parse_qs(urlparse(str(url)).query).get('pid',[''])[0] == config['pid'], timeout=15000)
+        await self.wait_returned_list(config)
 
     def begin_requeue(self):
         if self.requeue_task and not self.requeue_task.done():
@@ -1379,7 +1556,7 @@ class Account:
             async with self.lock:
                 self.event('開始背景離箱流程')
                 await self.cancel_observer()
-                await self.leave_and_requeue()
+                await self.leave_and_requeue(manual=True)
         except asyncio.CancelledError:
             self.phase, self.note = 'uncertain', '已停止離箱流程，網站結果仍須本人確認，不會自動重送。'
             self.persist()
@@ -1398,7 +1575,7 @@ class Account:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
-    async def leave_and_requeue(self):
+    async def leave_and_requeue(self, manual=False):
         if self.phase in {'watching','opening','submitting','leaving'} or not self.page or self.page.is_closed():
             raise ValueError('請先停止監看，或等候正在送出的操作完成。')
         current = urlparse(self.page.url)
@@ -1409,12 +1586,27 @@ class Account:
         data['url'] = ORIGIN+LIST_PATH+'?'+urlencode({'pid':pid,'pno':1})
         config = validate_config(data)
         # Explicit recovery follows the actual page, not a stale recorded box ID.
+        self.event('正在確認目前箱頁與網站退出入口')
+        # Decide only from a fully loaded page: right after the turn notice the site reloads.
+        signal = await asyncio.wait_for(self.read_loaded_detail(), timeout=30)
+        current = urlparse(self.page.url)
+        if current.scheme != 'https' or current.netloc != 'on-line.1kuji.com' or current.path not in {LIST_PATH,DETAIL_PATH,ORDER_PATH}:
+            raise ValueError('請在目前視窗開啟選箱或箱子詳情頁；也可重啟此帳號視窗。')
+        # The old queue exit can remain visible behind the turn modal. Seen live (B, 1.5.50):
+        # pressed 12 s after the turn while neither the notice nor the purchase entry was
+        # shown yet, so the exit was clicked and the site kept the turn. A known turn on
+        # the same box therefore never uses the exit; wait for the turn screen instead.
+        known_turn = self.phase == 'ready' and self.matches_target()
+        if current.path == DETAIL_PATH and known_turn and not signal.get('ready'):
+            signal = await self.wait_turn_screen()
         exit_button = self.page.locator('[id$="_lbExitQueue"]')
         has_exit = await exit_button.count() == 1 and await exit_button.is_visible()
-        self.event('正在確認目前箱頁與網站退出入口')
-        signal = await asyncio.wait_for(self.read_detail(), timeout=15)
-        # The old queue exit can remain visible behind the turn modal.
         cancel_purchase = current.path == ORDER_PATH or (current.path == DETAIL_PATH and signal.get('ready'))
+        if cancel_purchase and not manual:
+            # Entering the order page to cancel is only for the person's explicit request.
+            # Automatic recovery (e.g. sold-out resume) must never click the turn notice,
+            # the purchase entry or cancel, nor fall back to the exit hidden behind the modal.
+            raise ValueError('目前輪到你或在訂單確認頁，自動接續未點任何按鈕；請本人處理。')
         if not has_exit and not cancel_purchase and signal.get('ahead') is not None:
             raise ValueError('網站仍顯示隊伍但退出入口尚未出現，請重新查看或重啟此帳號。')
         await self.cancel_observer()
@@ -1434,9 +1626,7 @@ class Account:
                 if 'くじ箱選択へ戻りますか' not in text or '順番待ち' not in text:
                     raise ValueError('網站確認視窗內容不符，未自動同意。')
                 await dialog.get_by_role('button', name='はい', exact=True).click(timeout=8000, no_wait_after=True)
-                await self.page.wait_for_url(lambda url: urlparse(str(url)).netloc == 'on-line.1kuji.com'
-                    and urlparse(str(url)).path == LIST_PATH
-                    and parse_qs(urlparse(str(url)).query).get('pid',[''])[0] == config['pid'], timeout=15000)
+                await self.wait_returned_list(config)
             elif current.path == DETAIL_PATH:
                 await self.page.goto(config['url'],wait_until='domcontentloaded',timeout=15000)
             await self.page.wait_for_load_state('domcontentloaded', timeout=15000)
@@ -1469,6 +1659,8 @@ class Account:
     async def stop(self):
         if self.phase not in {'watching','recovering'} and not self.entry_pending:
             raise ValueError('只有監看中的任務可停止；不會代你退出既有隊伍。')
+        if self.cloudflare_task:
+            self.cloudflare_task.cancel()
         self.entry_pending=False
         self.cancel.set()
         if self.task:

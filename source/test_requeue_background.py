@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+from playwright.async_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError
+
 from manager import Manager, now, ORIGIN, LIST_PATH, DETAIL_PATH, ORDER_PATH, validate_config
 
 
@@ -149,7 +151,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(stage=stage):
                 products, dialog, yes, purchase, acknowledge = self.prepare_purchase_cancel(stage)
                 with patch('manager.parse_boxes', return_value=[{'id':'box'}]):
-                    await self.account.leave_and_requeue()
+                    await self.account.leave_and_requeue(manual=True)
                 yes.click.assert_awaited_once()
                 self.account.start.assert_awaited_once()
                 self.account.page.goto.assert_not_awaited()
@@ -164,7 +166,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
                 products, dialog, yes, *_ = self.prepare_purchase_cancel()
                 products.evaluate_all.return_value = products_on_page
                 with self.assertRaises(ValueError):
-                    await self.account.leave_and_requeue()
+                    await self.account.leave_and_requeue(manual=True)
                 yes.click.assert_not_awaited()
                 self.account.page.get_by_text.assert_not_called()
                 self.account.start.assert_not_awaited()
@@ -173,7 +175,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
         _, dialog, yes, *_ = self.prepare_purchase_cancel()
         dialog.inner_text.return_value = 'Unknown confirmation'
         with self.assertRaises(ValueError):
-            await self.account.leave_and_requeue()
+            await self.account.leave_and_requeue(manual=True)
         yes.click.assert_not_awaited()
         self.account.start.assert_not_awaited()
 
@@ -181,7 +183,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
         _, _, yes, *_ = self.prepare_purchase_cancel()
         yes.click.side_effect = TimeoutError('Outcome unknown')
         with self.assertRaises(ValueError):
-            await self.account.leave_and_requeue()
+            await self.account.leave_and_requeue(manual=True)
         yes.click.assert_awaited_once()
         self.account.start.assert_not_awaited()
         self.account.page.goto.assert_not_awaited()
@@ -190,7 +192,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
         self.prepare_purchase_cancel()
         self.account.page.url = ORIGIN+'/Form/Order/Payment.aspx'
         with self.assertRaises(ValueError):
-            await self.account.leave_and_requeue()
+            await self.account.leave_and_requeue(manual=True)
         self.account.page.get_by_text.assert_not_called()
         self.account.start.assert_not_awaited()
 
@@ -198,7 +200,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
         products, _, yes, *_ = self.prepare_purchase_cancel()
         products.evaluate_all.side_effect = [['sample'], ['other']]
         with self.assertRaises(ValueError):
-            await self.account.leave_and_requeue()
+            await self.account.leave_and_requeue(manual=True)
         yes.click.assert_not_awaited()
         self.account.start.assert_not_awaited()
 
@@ -209,12 +211,130 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
         exit_button.is_visible.return_value = True
         exit_button.click = AsyncMock(side_effect=AssertionError('Obscured exit must not be clicked'))
         with patch('manager.parse_boxes', return_value=[{'id':'box'}]):
-            await self.account.leave_and_requeue()
+            await self.account.leave_and_requeue(manual=True)
         exit_button.click.assert_not_awaited()
         acknowledge.click.assert_awaited_once()
         purchase.wait_for.assert_awaited_once_with(state='visible', timeout=8000)
         yes.click.assert_awaited_once()
         self.account.start.assert_awaited_once()
+
+    def prepare_known_turn_with_exit(self, ready_after):
+        """Live case (B, 1.5.50): the turn was recorded, but when the person pressed leave
+        neither the notice nor the purchase entry was shown while the old exit was."""
+        _, _, yes, purchase, acknowledge = self.prepare_purchase_cancel('detail')
+        self.account.target = {'id':'0123456789ABCDEF'}
+        exit_button = self.account.page.locator('[id$="_lbExitQueue"]')
+        exit_button.count.side_effect = [1, 0]  # The returned list no longer has an exit.
+        exit_button.is_visible.return_value = True
+        exit_button.click = AsyncMock(side_effect=AssertionError('Exit must not be clicked on a turn'))
+        page = self.account.page
+        reads = []
+        async def read():
+            reads.append(1)
+            ready = ready_after is not None and len(reads) > ready_after
+            return {'url':page.url, 'ready':ready, 'ahead':None}
+        self.account.read_detail.side_effect = read
+        return exit_button, yes, purchase, acknowledge
+
+    async def test_known_turn_waits_for_turn_screen_instead_of_exit(self):
+        exit_button, yes, purchase, acknowledge = self.prepare_known_turn_with_exit(ready_after=3)
+        with patch('manager.asyncio.sleep', new=AsyncMock()), patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+            await self.account.leave_and_requeue(manual=True)
+        exit_button.click.assert_not_awaited()
+        purchase.click.assert_awaited_once()
+        yes.click.assert_awaited_once()
+        self.account.start.assert_awaited_once()
+
+    async def test_known_turn_never_falls_back_to_exit_when_turn_screen_missing(self):
+        exit_button, yes, purchase, acknowledge = self.prepare_known_turn_with_exit(ready_after=None)
+        with patch('manager.asyncio.sleep', new=AsyncMock()), self.assertRaisesRegex(ValueError, '輪到提示'):
+            await self.account.leave_and_requeue(manual=True)
+        for button in (exit_button, yes, purchase, acknowledge):
+            button.click.assert_not_awaited()
+        self.assertNotEqual(self.account.phase, 'leaving')
+
+    async def test_automatic_recovery_never_enters_purchase_flow(self):
+        for stage in ('alert', 'detail', 'order'):
+            with self.subTest(stage=stage):
+                products, dialog, yes, purchase, acknowledge = self.prepare_purchase_cancel(stage)
+                with self.assertRaises(ValueError):
+                    await self.account.leave_and_requeue()
+                for button in (yes, purchase, acknowledge):
+                    button.click.assert_not_awaited()
+                self.account.page.get_by_text.assert_not_called()
+                self.account.start.assert_not_awaited()
+
+    async def test_turn_notice_may_adjust_url_of_same_box_only(self):
+        detail = ORIGIN+DETAIL_PATH+'?pid=sample&lbdid=0123456789ABCDEF'
+        for changed, allowed in ((detail+'&shop=0', True), (detail.replace('0123', '9999'), False)):
+            with self.subTest(allowed=allowed):
+                _, _, yes, purchase, acknowledge = self.prepare_purchase_cancel('alert')
+                async def ok(**kwargs):
+                    self.account.page.url = changed
+                acknowledge.click.side_effect = ok
+                with patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+                    if allowed:
+                        await self.account.leave_and_requeue(manual=True)
+                    else:
+                        with self.assertRaises(ValueError):
+                            await self.account.leave_and_requeue(manual=True)
+                self.assertEqual(purchase.click.await_count, int(allowed))
+                self.assertEqual(yes.click.await_count, int(allowed))
+                self.assertEqual(self.account.start.await_count, int(allowed))
+
+    async def test_slow_return_waits_for_url_only_and_never_cancels_twice(self):
+        for landing, returns in ((LIST_PATH+'?pid=sample', True),
+                                 (DETAIL_PATH+'?pid=sample&lbdid=0123456789ABCDEF', False)):
+            with self.subTest(landing=landing):
+                _, _, yes, *_ = self.prepare_purchase_cancel()
+                yes.click.side_effect = None
+                page = self.account.page
+                async def slow(predicate, **kwargs):
+                    if kwargs.get('timeout') == 45000:
+                        self.assertEqual(kwargs.get('wait_until'), 'commit')
+                        page.url = ORIGIN+landing
+                        raise PlaywrightTimeoutError('slow site')
+                page.wait_for_url.side_effect = slow
+                with patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+                    if returns:
+                        await self.account.leave_and_requeue(manual=True)
+                    else:
+                        with self.assertRaisesRegex(ValueError, '回到原箱頁'):
+                            await self.account.leave_and_requeue(manual=True)
+                yes.click.assert_awaited_once()
+                self.assertEqual(self.account.start.await_count, int(returns))
+
+    async def test_leave_waits_while_page_reloads_then_decides_once(self):
+        products, dialog, yes, purchase, acknowledge = self.prepare_purchase_cancel('alert')
+        real = self.account.read_detail.side_effect
+        calls = []
+        async def read():
+            calls.append(1)
+            if len(calls) < 3:
+                raise PlaywrightError('頁面仍在載入')
+            return await real()
+        self.account.read_detail.side_effect = read
+        with patch('manager.asyncio.sleep', new=AsyncMock()), patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+            await self.account.leave_and_requeue(manual=True)
+        self.assertGreaterEqual(len(calls), 3)
+        yes.click.assert_awaited_once()
+        self.account.start.assert_awaited_once()
+
+    async def test_leave_never_clicks_while_page_keeps_loading(self):
+        products, dialog, yes, purchase, acknowledge = self.prepare_purchase_cancel('alert')
+        self.account.read_detail.side_effect = PlaywrightError('頁面仍在載入')
+        with patch('manager.asyncio.sleep', new=AsyncMock()), self.assertRaisesRegex(ValueError, '載入'):
+            await self.account.leave_and_requeue(manual=True)
+        for button in (yes, purchase, acknowledge):
+            button.click.assert_not_awaited()
+        self.assertNotEqual(self.account.phase, 'leaving')
+
+    def test_url_change_description_has_no_query_values(self):
+        text = self.account.describe_url_change(ORIGIN+DETAIL_PATH+'?pid=secretpid&lbdid=AAA',
+                                                ORIGIN+DETAIL_PATH+'?pid=secretpid&lbdid=BBB&shop=0')
+        self.assertNotIn('secretpid', text)
+        self.assertIn('lbdid 不同', text)
+        self.assertIn('pid 同', text)
 
     async def test_focus_restores_only_minimized_window_and_detaches(self):
         account = self.account

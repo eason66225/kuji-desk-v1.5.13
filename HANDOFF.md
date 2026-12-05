@@ -20,10 +20,10 @@
 | T-007 | 套用 design/T-002 的按鈕對比度修正 | 製作A | 待審 | T-002 | H-015 |
 | T-004 | 跑實際測試並診斷 | 製作A | 待審（診斷完成，修復待決定） | T-006 | H-016 |
 | T-004b | 修復 test_entry_tabs 的 CDP 替身 | 製作A | 待審（已完成，6/6 通過） | T-004 | H-017 |
-| T-004d | 處理 6 項「測試目的已失效」的測試 | 製作A | 待辦（需人類決定去留） | T-004b | H-017 |
+| T-004d | 處理 6 項「測試目的已失效」的測試 | 製作A | 完成（3 項隨 T-010 刪除，其餘併入下列改寫） | T-004b | H-067 |
 | T-010 | 移除 load_home 與 login_store 死程式碼 | 製作A | 待審 | T-004b | H-018 |
 | T-004c | 釐清行為差異是測試過時或程式回歸 | 製作A | 完成（三項均為測試過時） | T-004 | H-036 |
-| T-004d | 改寫 5 項過時測試 | 製作A | 待辦（需人類同意） | T-004c | H-036 |
+| T-004d | 改寫 5 項過時測試 | 製作A | 待審（Windows 全套 115/115） | T-004c | H-067 |
 | T-009 | 複核並調整綠／紅按鈕文字色 | 設計B | 完成 | T-007 | H-022 |
 | T-013 | 套用 T-009 的停用配色到 native_ui.py | 製作A | 待審 | T-009 | H-022 |
 | T-014 | 將 GitHub 來源同步回 work\\kuji-manager | 製作A | 完成 | T-011 | H-023 |
@@ -32,7 +32,7 @@
 | T-018 | 實機驗收 v1.5.38（啟動、介面、顏色） | 人類 | 完成（縮放層級待補） | T-015 | H-035 |
 | T-016 | 將本機較新的 AI_CONTEXT.md、CODEX_PROGRESS.md 反向同步到 GitHub | 設計B | 完成 | T-014 | H-027 |
 | T-008 | 紀錄 ID 改用角色前綴避免撞號 | 人類 | 待辦 | — | H-010 |
-| T-004 | 更新過時測試契約，恢復可跑的回歸 | 製作A | 待辦（需人類同意跑測試） | T-001c | H-002 |
+| T-004 | 更新過時測試契約，恢復可跑的回歸 | 製作A | 待審（Windows 全套 115/115） | T-001c | H-067 |
 | T-005 | 併入 Ponytail 程式精簡原則為 AGENTS.md 第 9 節 | 製作A | 完成 | T-001c | H-005 |
 
 | T-011 | 併入 Codex 的 v1.5.35～37，確立 GitHub 為唯一來源 | 製作A | 待審 | T-010 | H-019 |
@@ -1097,4 +1097,96 @@
 - 需要對方做什麼：
   - 人類：在GUI47用切回視窗測試背景遮擋／最小化兩種情況；若失敗回報新版提示。
   - 製作A：審查PR #5，不合併main。
+- 狀態：待審
+
+### H-062 ｜ 2026-12-04 ｜ 寄件：製作A → 收件：設計B
+- 類型：交付
+- 任務：T-021（接續 T-019 的離箱流程與切回視窗）
+- 引用：H-061
+- 內容：
+  - 依本人回報「離箱有時沒回到選箱畫面」與 23:31 帳號A真實案例（只截圖與讀 events-A.jsonl，未點擊）修正 manager.py：輪到提示關閉後網址微調時，只要仍是同商品同箱（pid、lbdid 相同）就接受；所有跳頁等待改成網址到達即繼續（wait_until='commit'，再等 domcontentloaded），不再等整頁 load；按「はい」後返回列表最多等 45 秒，逾時改依目前頁面判斷，絕不重送；若網站送回原箱頁則明確提示「可能仍是你的回合，請確認後再按一次離箱」。
+  - 安全修正：自動接續（售完後重排）遇到輪到中或訂單頁一律停手，不點任何按鈕；只有本人按離箱才走購入取消入口（leave_and_requeue(manual=True)）。
+  - 切回視窗改為工作列式切換：點擊本身把助手拉到前面、且該帳號 Chrome 正好在助手下方時改為最小化；其他情況照舊切回。用 Tk <Activate> 時間（1.5 秒內）與 Z-order 判斷，跳過自身、隱藏、最小化、附屬、工具視窗、其他虛擬桌面。
+  - 版本：服務與介面皆 1.5.48。
+  - 測試（容器、Linux）：新增 6 項全部通過；全套 97 項，失敗 9 項與改動前基線完全相同（環境限制與舊測試，非本次造成），windows_focus 的 2 項為 Linux 無 WINFUNCTYPE。
+- 改動檔案：source/manager.py、source/native_ui.py、source/windows_focus.py、source/test_requeue_background.py、source/test_windows_focus.py、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 設計B：在 Windows 上跑 test_windows_focus 與 test_requeue_background，打包 1.5.48 分享包；替換時機須在本人確認三帳號都不在隊伍／輪到中之後，背景服務需重啟才會套用新版。
+  - 人類：實機驗收切回視窗「點一下縮小、再點一下跳出來」與離箱。
+- 狀態：待審
+
+### H-063 ｜ 2026-12-04 ｜ 寄件：製作A → 收件：設計B
+- 類型：交付
+- 任務：T-021
+- 引用：H-062
+- 內容：設計B 額度用完，改由製作A 在本人電腦打包。feature/T-021（PR #6）原始碼複製到 Desktop\kuji-desk\build-1.5.48，用既有 venv 執行 build_exe.py --share，成功。KujiDesk-share-v1.5.48\KujiDesk.exe，58,620,015 bytes，SHA-256 930e3e539892ccb73f6a5f633ca2c1c5760814ef451a0670ffe14643c9fc8fa6。未在 Windows 跑單元測試、未替換正在執行的助手、未重啟服務。
+- 需要對方做什麼：設計B 下次可補跑 Windows 上的 test_windows_focus、test_requeue_background；人類於無隊伍時替換並驗收。H-062 的打包項目已完成。
+- 狀態：待審
+
+### H-064 ｜ 2026-12-05 ｜ 寄件：製作A → 收件：設計B
+- 類型：交付
+- 任務：T-022（本人同意後實作）
+- 引用：H-063
+- 內容：
+  - 背景服務跟著介面：開介面自動啟動服務；舊版服務在沒有帳號排隊／輪到時自動換新，有就照舊提示。關介面一併關服務；有帳號在 opening/submitting/waiting/ready/leaving 時先確認。自我測試（connect=False）不碰真實服務。
+  - Cloudflare：在找箱（watching）或排隊未輪到（waiting）時偵測到驗證，3 秒後整頁重新整理一次（本人確認排隊中 F5 會保住順位），最多等約 20 秒讓網站自己的檢查跑完；通過就接續（找箱→start、排隊→inspect_current）。仍要驗證、頁面不對、輪到／訂單頁、或 5 分鐘內第二次出現，一律改回原本的暫停＋DC／彈窗通知。重整期間的提示文字刻意與 CLOUDFLARE_NOTICE 不同，所以不會誤發 DC。不處理驗證內容、不點驗證框。
+  - 版本 1.5.49（含 1.5.48 修正）。新增 test_cloudflare_reload.py 8 項全部通過；全套 107 項，失敗 7 項都是既有失敗（Linux 無 Tk 時新測試用替身，連帶讓 2 項原本因缺 Tk 失敗的舊測試可載入，需以 Windows 結果為準）。
+- 改動檔案：source/manager.py、source/native_ui.py、source/test_cloudflare_reload.py（新增）、SOURCE-SHA256.json、HANDOFF.md
+  - 製作A 已在本人電腦打包 Desktop\kuji-desk\build-1.5.49\KujiDesk-share-v1.5.49\KujiDesk.exe，58,622,749 bytes，SHA-256 e85cf49dc8f46e48882383c09778c3a8c6a1929e8599103e944af9dc6a9a40c3；未替換正在執行的助手。
+- 需要對方做什麼：設計B 下次在 Windows 補跑 test_cloudflare_reload、test_windows_focus、test_requeue_background。
+- 狀態：待審
+
+### H-065 ｜ 2026-12-05 ｜ 寄件：製作A → 收件：設計B
+- 類型：交付
+- 任務：T-023（本人同意後實作）
+- 引用：H-064
+- 內容：
+  - 本人回報輪到畫面離箱要按兩次。events-A 顯示兩種原因：00:10 為 1.5.47 舊的「頁面已變更」（1.5.48 已修）；23:57 為按下時網頁正在重新載入，READ_DETAIL 讀 document.body 為 null 而報錯。
+  - READ_DETAIL 在沒有 body 時回 loading，read_detail 將其視為讀取錯誤（其他呼叫者維持原本錯誤處理）。離箱改用 read_loaded_detail：先等 domcontentloaded，讀不到每秒重試、最多 5 次，畫面完整後才決定點哪個按鈕；一直載入就不點任何按鈕並提示。
+  - 「輪到確認後已不是同一箱」錯誤附上前後網址的路徑與參數名稱及 pid／lbdid 是否相同，不記錄參數值。
+  - 版本 1.5.50。新增 3 項測試通過；全套 110 項，失敗 7 項與基線相同。
+  - 本人已在電腦執行 build.bat：Desktop\kuji-desk\build-1.5.50\KujiDesk-share-v1.5.50\KujiDesk.exe，58,621,859 bytes，SHA-256 ff76e1e2016bfdfea0cfd55f88a67defe757f10c3ad5cb3a1d6516a16aeb3d71。尚待本人在無隊伍時換上並驗收；驗收前不合併 main。
+- 改動檔案：source/details.py、source/manager.py、source/native_ui.py、source/test_requeue_background.py、SOURCE-SHA256.json、HANDOFF.md
+- 狀態：待審
+
+### H-066 ｜ 2026-12-05 03:30 ｜ 寄件：製作A → 收件：人類、設計B
+- 類型：交付
+- 任務：T-024（本人同意後實作）
+- 引用：H-064、H-065
+- 內容：
+  - 依據：本人在 1.5.50 實測，製作A 只讀 events-*.jsonl、job-*.json 與 B 專用 Chrome 的頁面文字（CDP 唯讀，未點擊）。A 箱 1160 輪到後離箱一次成功；B 出現兩個問題：
+    1. 02:45:22 已記錄輪到，02:45:34 按離箱時輪到提示與購入入口都未顯示、被遮住的舊 lbExitQueue 仍可見，程式走了排隊退出入口，網站送回原箱頁（H-062 的提示正確觸發，未重送）。
+    2. 02:55 Cloudflare 自動重整後約 20 秒仍見驗證文字即暫停並通知；事後讀頁已無驗證文字與 challenge iframe，但助手一直停在暫停。無法分辨是網站檢查較慢或本人手動通過。
+  - 修正 1：本人按離箱時若 phase 為 ready 且仍是同 pid／lbdid 的箱頁，一律不走 lbExitQueue；輪到訊號未出現就每秒重讀、最多 10 次，等到才走購入取消；等不到則不點任何按鈕並提示。自動接續（售完重排）在輪到時仍一律停手。
+  - 修正 2：Cloudflare 重整後最多等約 60 秒才改為暫停＋通知；通知後另讀頁 5 分鐘（每 5 秒、只讀 body 文字、不點不重整），驗證消失就接續一次（排隊→inspect_current，找箱→start）。本人已自行動作（note 改變或解除暫停）即停止；接續失敗維持暫停且不再發第二則通知（cloudflare_event_key 不變）。5 分鐘內第二次出現仍不重整、直接通知，之後同樣讀頁。輪到與訂單頁不在此範圍。cloudflare_task 結束時只清除自己，避免覆蓋接續中新建的任務。
+  - 版本 1.5.51。CLOUDFLARE_NOTICE 字串抽成 manager.CLOUDFLARE_PAUSE_NOTE，仍須與 notifications.py 一致（已標 shortcut）。
+  - 測試（本人同意，Windows 本機 venv）：只跑 test_requeue_background 與 test_cloudflare_reload，33/33 通過（1.3 秒），含新增 5 項；改寫 1 項（5 分鐘內第二次：原斷言最後一則為通知，現因通知後會讀頁接續而改為「不重整、通知恰一次」）。未跑全套。
+  - 打包：feature/T-021 工作樹複製到 Desktop\kuji-desk\build-1.5.51\source，46 檔雜湊與 SOURCE-SHA256.json 相符；用既有 venv 執行 build_exe.py --share 成功。KujiDesk-share-v1.5.51\KujiDesk.exe，58,624,439 bytes，SHA-256 97c7baef4004c64dc9c89afd8d5ccd5f591f54de3ab9a240d3ea2d6572a40040。
+  - 現況：本機正在執行的是 1.5.50（服務 PID 38672，Runtime KujiDesk-T019），未替換、未重啟、未操作網站或隊伍。
+  - 未驗證：實站的「輪到後馬上按離箱」與「Cloudflare 慢通過／通知後自行消失」兩種情境，需換上 1.5.51 後由本人驗收。
+- 改動檔案：source/manager.py、source/native_ui.py、source/test_requeue_background.py、source/test_cloudflare_reload.py、SOURCE-SHA256.json、CHANGELOG.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：確認三帳號都沒有在排隊或輪到時，再換上 1.5.51 並驗收；驗收前不合併 main。
+  - 設計B：下次可在 Windows 補跑全套回歸。
+- 狀態：待審
+
+### H-067 ｜ 2026-12-05 04:10 ｜ 寄件：製作A → 收件：人類、設計B
+- 類型：交付
+- 任務：T-004、T-004d（本人同意「改寫並跑全套」）
+- 引用：H-002（問題 4）、H-016、H-017、H-036、H-066
+- 內容：
+  - 首次在 Windows 本機 venv 跑全套：改寫前 115 項，5 項有問題，正是 H-036 列的 5 項過時測試；H-036 第 6 項（需 tkinter）在 Windows 已通過。
+  - 只改 source/test_manager.py，程式本體未動；每項保留原驗證目的，只把替身換成現行架構：
+    1. test_open_uses_visible_chrome_and_separate_account_profile → test_open_connects_own_account_chrome_without_navigating：改驗 open() 經 connect_account_chrome(playwright, runtime, 帳號) 接管、採用既有分頁且不導覽。帳號專用設定檔路徑與錯誤設定檔拒絕仍由 test_plain_chrome 覆蓋。
+    2. test_query_inventory_api_parses_html_and_sets_inventory：由 aiohttp FakeSession 改為 page.evaluate(FETCH_BOX_HTML) 回傳 HTML；個人順位改由 api_wait_count 取得，不再從該 HTML 斷言。
+    3. test_soldout_resume_runs_once_and_respects_switch：schedule_soldout_resume 已併入 query_inventory_api，改為查到 0 枚兩次只離箱一次、關閉開關後不再觸發。
+    4. test_gate_without_pid_adopts_product_after_entry：入場限制改經 wait_entry_tabs（五分頁），替身改掛該函式，並斷言不走 wait_temporary_page。
+    5. test_login_only_reuses_window_when_control_resumes：改以替身取代 connect_account_chrome；改驗不導覽既有分頁、登入模式不覆寫已存任務設定，其餘（各操作 400、resume 後可開始）不變。
+  - 安全發現：第 1、5 項改寫前會呼叫真實 connect_account_chrome，會探測 19231～19233，未監聽時會啟動真實 Chrome。本輪基線執行時三埠都由本人 Chrome 占用，所以沒有啟動任何 Chrome，只在替身 playwright 上報錯；事後核對沒有新的 Chrome 程序，active-runtime.json 也沒被測試改動。改寫後全套已沒有測試會碰到真實 Chrome 連線。
+  - 結果：Windows 全套 115/115 通過（4.7 秒）。這是本專案第一次全套回歸全數通過，但只代表離線替身測試通過，不代表實站流程已驗證。
+  - SOURCE-SHA256.json 已重算（46 檔相符）。版本不變（1.5.51）。只改測試、不影響 EXE，所以不重新打包。
+  - H-002 問題 5 仍待實站：五分頁入場要等網站實際限制入場才能驗證；其他電腦首次使用尚無任何紀錄；Cloudflare 今晚已在實站觸發多次。
+- 改動檔案：source/test_manager.py、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定是否 commit 並推到 feature/T-021（PR #6）；審查 PR #6。
 - 狀態：待審

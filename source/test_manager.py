@@ -214,18 +214,31 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         a.on_context_closed(old)
         self.assertIs(a.context,new)
 
-    async def test_open_uses_visible_chrome_and_separate_account_profile(self):
+    def fake_account_chrome(self, url=URL):
+        # Since v1.5.39 open() connects the account's own plain Chrome over CDP
+        # (plain_chrome.connect_account_chrome); the real helper probes ports and may
+        # start Chrome, so tests must always replace it.
+        page = Mock(url=url, goto=AsyncMock(), bring_to_front=AsyncMock(), is_closed=Mock(return_value=False))
+        session = Mock(send=AsyncMock(return_value={'targetInfo':{'browserContextId':'ctx-A'}}), detach=AsyncMock())
+        context = Mock(pages=[page], new_cdp_session=AsyncMock(return_value=session))
+        browser = Mock(is_connected=Mock(return_value=True))
+        connect = AsyncMock(return_value=(browser, context, page))
+        return connect, browser, context, page
+
+    async def test_open_connects_own_account_chrome_without_navigating(self):
         a = self.a
-        page = Mock(url=URL, goto=AsyncMock(), content=AsyncMock(return_value='<body>首頁</body>'))
-        context = Mock(pages=[page], cookies=AsyncMock(return_value=[]))
-        launch = AsyncMock(return_value=context)
-        a.manager.playwright = Mock(chromium=Mock(launch_persistent_context=launch))
-        await a.open(CONFIG)
-        args, kwargs = launch.await_args
-        self.assertEqual(Path(args[0]), a.manager.runtime / 'profiles-chrome' / a.id)
-        self.assertEqual(kwargs['channel'], 'chrome')
-        self.assertFalse(kwargs['headless'])
+        a.manager.playwright = Mock()
+        connect, browser, context, page = self.fake_account_chrome()
+        with patch('manager.connect_account_chrome', connect):
+            await a.open(CONFIG)
+        connect.assert_awaited_once_with(a.manager.playwright, a.manager.runtime, a.id)
         self.assertIs(a.page, page)
+        self.assertIs(a.context, context)
+        self.assertIs(a.browser, browser)
+        self.assertEqual(a.profile_context_id, 'ctx-A')
+        self.assertEqual(a.config, validate_config(CONFIG))
+        page.goto.assert_not_called()
+        page.bring_to_front.assert_awaited_once()
 
     async def test_cancel_observer_interrupts_blocked_page_read(self):
         a=self.a
@@ -300,41 +313,39 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         a.page.locator.assert_not_called()
         a.read_detail.assert_awaited_once()
 
-    async def test_query_inventory_api_parses_html_and_sets_inventory(self):
+    def inventory_page(self, remaining):
+        # Since v1.5.22 inventory is an in-page fetch of the current box page
+        # (FETCH_BOX_HTML through page.evaluate), parsed as HTML; not aiohttp.
         a = self.a
-        a.config = {'url': 'https://on-line.1kuji.com/Form/Product/SelectBox.aspx?pid=sap_0000008694&pno=1', 'pid': 'sap_0000008694', 'count': 70, 'minSeconds': 2.2, 'maxSeconds': 4.5, 'autoResumeSoldOut': True}
+        a.config = validate_config(CONFIG)
         a.target = {'id': 'EEB78D33FBBCE1BA', 'seq': 1}
-        
-        sample_html = '''
+        detail = 'https://on-line.1kuji.com/Form/Product/SelectBoxDetail.aspx?pid=sap_0000008694&lbdid=EEB78D33FBBCE1BA'
+        html = f'''
         <div class="selectbox-lottery-modal__heading-container">
-            <h2>等賞一覧</h2><div><small>残りくじ</small>46枚</div>
+            <h2>等賞一覧</h2><div><small>残りくじ</small>{remaining}枚</div>
         </div>
         <ul class="selectbox-lottery-modal__variation-stock-list">
-            <li><span class="variation-stock-prize-name">A賞</span><div><span class="variation-stock-prize-number">1/2</span></div></li>
+            <li><span class="variation-stock-prize-name">A賞</span><div><span class="variation-stock-prize-number">{min(remaining, 1)}/2</span></div></li>
             <li><span class="variation-stock-prize-name">B賞</span><div><span class="variation-stock-prize-number">0/1</span></div></li>
-        </ul>
-        <p>あと35人であなたの番です</p>
-        '''
-        
-        class FakeResp:
-            status = 200
-            async def text(self): return sample_html
-            async def __aenter__(self): return self
-            async def __aexit__(self, *args): pass
-            
-        class FakeSession:
-            closed = False
-            def get(self, url, **kwargs):
-                return FakeResp()
-                
-        a.http_session = FakeSession()
+        </ul>'''
+        a.page = Mock(url=detail, is_closed=Mock(return_value=False), evaluate=AsyncMock(
+            return_value={'status':200, 'url':detail, 'headers':{'cf-mitigated':''}, 'html':html}))
+        a.phase = 'waiting'
+        a.api_wait_count = AsyncMock()  # Personal rank comes from the queue API, not this HTML.
+
+    async def test_query_inventory_api_parses_html_and_sets_inventory(self):
+        a = self.a
+        self.inventory_page(46)
         res = await a.query_inventory_api()
+        a.page.evaluate.assert_awaited_once()
+        self.assertEqual(a.page.evaluate.await_args.args[1], a.page.url)
         self.assertEqual(res['remaining'], 46)
         self.assertEqual(res['source'], 'api')
         self.assertEqual(len(res['prizes']), 2)
         self.assertEqual(res['prizes'][0]['label'], 'A賞')
         self.assertEqual(res['prizes'][0]['remaining'], 1)
-        self.assertEqual(a.queue_ahead, 35)
+        self.assertIs(a.inventory, res)
+        a.api_wait_count.assert_awaited_once()
 
     async def test_official_page_reload_retries_observation_without_submission(self):
         a=self.a;a.phase='submitting';a.metrics={'submittedAt':1}
@@ -507,14 +518,16 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any('TimeoutError' in e['message'] for e in a.events))
 
     async def test_soldout_resume_runs_once_and_respects_switch(self):
-        a=self.a;a.config=validate_config(CONFIG);a.target=parse_boxes(BOXES)[0]
-        a.queue_reason='SoldOut';a.phase='uncertain'
-        a.page=Mock(is_closed=Mock(return_value=False));a.leave_and_requeue=AsyncMock()
-        a.schedule_soldout_resume();a.schedule_soldout_resume()
+        # schedule_soldout_resume() was folded into query_inventory_api(): a confirmed
+        # 0 on the recorded box starts resume_after_soldout once per (pid, box).
+        a=self.a;self.inventory_page(0);a.leave_and_requeue=AsyncMock()
+        await a.query_inventory_api();await a.query_inventory_api()
         await a.soldout_task
+        self.assertEqual(a.queue_reason,'SoldOut')
         a.leave_and_requeue.assert_awaited_once()
         a.soldout_attempt=None;a.config['autoResumeSoldOut']=False
-        a.schedule_soldout_resume()
+        await a.query_inventory_api()
+        await a.soldout_task
         self.assertEqual(a.leave_and_requeue.await_count,1)
 
     async def test_empty_list_wait_expires_after_one_hour(self):
@@ -562,7 +575,10 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         a.page=Mock(url='https://on-line.1kuji.com/',is_closed=Mock(return_value=False),
                     locator=Mock(return_value=Mock(inner_text=AsyncMock(return_value='一時的に入場いただける人数を制限しております。'))))
         async def passed(**kwargs):a.page.url='https://on-line.1kuji.com/Form/Product/ProductDetail.aspx?pid=sap_0000008550'
-        a.wait_temporary_page=AsyncMock(side_effect=passed)
+        # The entry gate is waited through wait_entry_tabs() (five-tab entry), not
+        # wait_temporary_page(), since the five-tab mechanism was added.
+        a.wait_entry_tabs=AsyncMock(side_effect=passed)
+        a.wait_temporary_page=AsyncMock(side_effect=AssertionError('entry gate uses wait_entry_tabs'))
         a.follow_product_to_list=AsyncMock()
         a.start=AsyncMock()
         await a.recover_entry()
@@ -607,20 +623,22 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         a.phase = 'uncertain'
         a.target = parse_boxes(BOXES)[0]
         a.config = validate_config(CONFIG)
-        page = Mock(url=URL, is_closed=Mock(return_value=False), goto=AsyncMock())
-        a.context = Mock(pages=[page], cookies=AsyncMock(return_value=[]), close=AsyncMock())
+        connect, browser, context, page = self.fake_account_chrome()
         self.m.playwright = Mock(stop=AsyncMock())
         a.begin_entry = Mock()
         a.observe_queue = AsyncMock()
         a.start = AsyncMock()
         headers = {'Host':'127.0.0.1:18766', 'Authorization':'Bearer '+self.m.token}
         async with TestClient(TestServer(create_app(self.m)), headers=headers) as client:
-            response = await client.post('/api/action', json={'id':'A','action':'open'})
+            with patch('manager.connect_account_chrome', connect):
+                response = await client.post('/api/action', json={'id':'A','action':'open'})
             self.assertEqual(response.status, 200)
             shown = (await response.json())['account']
             self.assertEqual(shown['phase'], 'idle')
             self.assertTrue(shown['opened'])
-            self.assertEqual(page.goto.await_args.args[0], 'https://on-line.1kuji.com')
+            connect.assert_awaited_once_with(self.m.playwright, self.m.runtime, 'A')
+            page.goto.assert_not_called()  # The existing tab is adopted, never navigated.
+            self.assertEqual(a.config, validate_config(CONFIG))  # Login-only keeps the saved job.
             self.assertFalse(a.entry_pending)
             self.assertEqual(a.phase, 'uncertain')
             self.assertIsNone(a.task)
