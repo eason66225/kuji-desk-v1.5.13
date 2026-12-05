@@ -92,7 +92,7 @@ def control_message(accounts):
         if buttons:  # Only what can be pressed now; nothing greyed out.
             rows.append({'type':1, 'components':buttons})
     rows.append({'type':1, 'components':[{'type':2, 'style':1, 'label':'🔄 更新', 'custom_id':'kd:refresh'}]})
-    content = (f'🎛️ **Kuji Desk 遙控**　<t:{int(time.time())}:T> 更新\n'
+    content = (f'**Kuji Desk 遙控**　<t:{int(time.time())}:T> 更新\n'
                '-# 只有你能操作；輪到後的網站操作仍需在電腦上由你處理')
     return {'content':content, 'embeds':embeds, 'components':rows, 'allowed_mentions':{'parse':[]}}
 

@@ -1281,3 +1281,29 @@
   - 人類：決定 commit／推送、打包並換上 1.5.53。
 - 狀態：待審
 
+### H-074 ｜ 2026-12-05 15:10 ｜ 寄件：製作A → 收件：人類
+- 類型：交付
+- 任務：T-025
+- 內容：
+  - 依本人指示，commit c994633 推送 feature/T-021 後打包 1.5.53 分享版（build_exe.py --share，venv Python）。
+  - 輸出：桌面 kuji-desk\build-1.5.53\KujiDesk-share-v1.5.53\KujiDesk.exe，58,644,878 bytes，SHA-256 741c6d52f5e846d8f5ae1b0f62f32ef2746ceeb2668250db906d31dbad3ba308。
+  - 核對：PYZ 內含 discord_bot，warn 檔無 discord_bot 缺漏。
+  - 套用（本人指示「現在換」，A、C 排隊中、B 監看中）：關 1.5.52 主視窗、經 API 停服務，Chrome 三埠與分頁保留；新增桌面捷徑「一番賞助手 v1.5.53 手機遙控版」並啟動，服務回報 1.5.53。三帳號以「開啟」接管原分頁後，A、C 重新查看：A 前方 7 人、C 前方 14 人，與換版前相同；B 以已存設定與自動抓取網址開始監看（基準 BOX-01288）。
+  - 版本自行結束首次實證：1.5.52 通知程序看到 1.5.53 服務後自行結束，未手動停止；1.5.53 通知程序由服務補啟動，discord-status 顯示 Bot 已連線。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在手機實測卡片版面、配率、/遙控。
+- 狀態：待審
+
+### H-075 ｜ 2026-12-05 15:30 ｜ 寄件：製作A → 收件：人類
+- 類型：狀態更新
+- 任務：T-025
+- 內容：
+  - 依本人要求移除控制訊息標題的 🎛️；其餘表情（🔄 更新、📊 配率、⏳／✅／⚠️ 回覆）保留。版本 1.5.54，未打包、未換上（執行中仍為 1.5.53）。
+  - 依本人要求新增 source/DISCORD_REMOTE.md，整理 Discord Bot 與家裡程式的連通方案：架構圖、選案理由、元件、各流程、安全邊界、設定、錯誤處理、驗證範圍與方案 B。
+  - SOURCE-SHA256.json 已重算（49 檔，新增 DISCORD_REMOTE.md）。只改一個字串，測試未重跑（既有測試沒有比對該表情）。
+- 改動檔案：source/discord_bot.py、source/manager.py、source/native_ui.py、source/DISCORD_REMOTE.md（新）、SOURCE-SHA256.json、CHANGELOG.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定 commit／打包 1.5.54 的時機。
+- 狀態：待審
+
