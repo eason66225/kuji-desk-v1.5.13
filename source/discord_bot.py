@@ -25,6 +25,10 @@ ALLOWED = {'canInspect':'inspect', 'canStart':'start', 'canStop':'stop', 'canReq
 STYLE = {'inspect':2, 'start':3, 'stop':2, 'requeue':4}   # secondary, success, secondary, danger
 # Callback types: 4 message, 5 deferred message, 7 update the clicked message.
 MESSAGE, DEFERRED, UPDATE = 4, 5, 7
+# Slash command that brings the control panel to the bottom of the channel.
+COMMAND = {'name':'remote', 'name_localizations':{'zh-TW':'遙控'}, 'type':1, 'contexts':[0],
+           'description':'Show the Kuji Desk remote panel',
+           'description_localizations':{'zh-TW':'叫出 Kuji Desk 遙控面板'}}
 
 
 class BotConfigError(ValueError):
@@ -47,39 +51,67 @@ def bot_config(value):
     return {'token':token, 'channel':channel, 'owner':owner}
 
 
-def account_line(account):
-    label = str(account.get('label') or account.get('id'))[:24]
-    parts = [f'**{label}**', str(account.get('phaseLabel') or account.get('phase') or '—')]
+SHORT = {'inspect':'查看', 'start':'開始', 'stop':'停止', 'requeue':'離箱'}
+COLORS = {'A':0x8BB9FF, 'B':0xD7F896, 'C':0xFFBE84}   # Same account colours as the main window.
+
+
+def plain(value, limit):
+    """Collapse whitespace and stop names/notes from being read as Discord markdown."""
+    text = ' '.join(str(value or '').split())
+    if len(text) > limit:
+        text = text[:limit-1] + '…'
+    return re.sub(r'([\\*_`~|>#\[\]()])', r'\\\1', text)
+
+
+def account_card(account):
+    """One embed per account: coloured bar, name, phase, then box / queue / stock on one line."""
+    ident = str(account.get('id'))
+    label = plain(account.get('label') or ident, 24)
     target = account.get('target') or {}
-    if target.get('seq') is not None:
-        parts.append(f'BOX-{int(target["seq"]):05d}')
-    if account.get('queueAhead') is not None:
-        parts.append(f'前方 {account["queueAhead"]} 人')
+    box = f'BOX-{int(target["seq"]):05d}' if target.get('seq') is not None else '—'
+    ahead = account.get('queueAhead')
     remaining = (account.get('inventory') or {}).get('remaining')
-    if remaining is not None:
-        parts.append(f'剩 {remaining} 枚')
-    line = '　'.join(parts)
-    note = str(account.get('note') or '').strip()
+    lines = [f'**{plain(account.get("phaseLabel") or account.get("phase") or "—", 16)}**',
+             f'箱號 {box}　前方 {"—" if ahead is None else f"{ahead} 人"}　剩 {"—" if remaining is None else f"{remaining} 枚"}']
+    note = plain(account.get('note'), 96)
     if note:
-        line += '\n　' + note[:140]
-    return line
+        lines.append(f'-# {note}')
+    return {'title':f'{ident} · {label}', 'description':'\n'.join(lines), 'color':COLORS.get(ident, 0x5865F2)}
 
 
 def control_message(accounts):
-    """The single control message: one status line and one button row per account."""
-    lines, rows = ['🎛️ **Kuji Desk 遙控**（只有你能操作；輪到後的網站操作仍需在電腦上由你處理）'], []
+    """The single control message: one card per account, then one row of available buttons each."""
+    embeds, rows = [], []
     for account in accounts[:3]:
         ident = account.get('id')
-        lines.append(account_line(account))
-        label = str(account.get('label') or ident)[:20]
-        buttons = []
-        for flag, op in ALLOWED.items():
-            buttons.append({'type':2, 'style':STYLE[op], 'label':f'{label}：{ACTIONS[op]}'[:80],
-                            'custom_id':f'kd:{op}:{ident}', 'disabled':not account.get(flag)})
-        rows.append({'type':1, 'components':buttons})
-    rows.append({'type':1, 'components':[{'type':2, 'style':2, 'label':'🔄 更新狀態', 'custom_id':'kd:refresh'}]})
-    lines.append(f'更新時間 <t:{int(time.time())}:T>')
-    return {'content':'\n'.join(lines)[:1900], 'components':rows, 'allowed_mentions':{'parse':[]}}
+        embeds.append(account_card(account))
+        buttons = [{'type':2, 'style':STYLE[op], 'label':f'{ident} {SHORT[op]}', 'custom_id':f'kd:{op}:{ident}'}
+                   for flag, op in ALLOWED.items() if account.get(flag)]
+        if account.get('canRefresh') or (account.get('inventory') or {}).get('prizes'):
+            buttons.append({'type':2, 'style':1, 'label':f'{ident} 配率', 'custom_id':f'kd:odds:{ident}'})
+        if buttons:  # Only what can be pressed now; nothing greyed out.
+            rows.append({'type':1, 'components':buttons})
+    rows.append({'type':1, 'components':[{'type':2, 'style':1, 'label':'🔄 更新', 'custom_id':'kd:refresh'}]})
+    content = (f'🎛️ **Kuji Desk 遙控**　<t:{int(time.time())}:T> 更新\n'
+               '-# 只有你能操作；輪到後的網站操作仍需在電腦上由你處理')
+    return {'content':content, 'embeds':embeds, 'components':rows, 'allowed_mentions':{'parse':[]}}
+
+
+def odds_text(label, account, inventory, fresh):
+    prizes = [p for p in inventory.get('prizes') or [] if isinstance(p, dict)]
+    if not prizes:
+        return f'📊 {label}：還沒有這箱的籤數資料；請先在電腦開啟箱子詳細頁。'
+    counts = [p.get('remaining') if isinstance(p.get('remaining'), int) else None for p in prizes]
+    pool = inventory.get('remaining') if isinstance(inventory.get('remaining'), int) else sum(c or 0 for c in counts)
+    target = account.get('target') or {}
+    box = f'　BOX-{int(target["seq"]):05d}' if target.get('seq') is not None else ''
+    when = '剛讀取' if fresh else (f'<t:{int(inventory["readAt"]) // 1000}:R> 讀取' if inventory.get('readAt') else '上次讀取')
+    lines = [f'📊 **{label}**{box}　剩 {pool if pool else "—"} 枚　（{when}）']
+    for prize, count in zip(prizes, counts):
+        rate = f'{count / pool * 100:.1f}%' if count is not None and pool else '—'
+        lines.append(f'**{plain(prize.get("label"), 16)}**　{"—" if count is None else count}／{prize.get("total", "—")}　{rate}')
+    lines.append('-# 機率＝該賞剩餘 ÷ 總剩餘籤數；以網站畫面為準。')
+    return '\n'.join(lines)
 
 
 def ephemeral(content, components=None, kind=MESSAGE):
@@ -92,6 +124,7 @@ def ephemeral(content, components=None, kind=MESSAGE):
 class DiscordBot:
     def __init__(self, notifier):
         self.notifier = notifier
+        self.session = None
         self.runtime = notifier.runtime
         self.store = self.runtime / 'discord-control.json'
         self.pending = {}            # nonce -> (account id, expires monotonic)
@@ -128,11 +161,15 @@ class DiscordBot:
 
     async def handle(self, interaction, accounts):
         """Return (callback, follow-up coroutine or None) for one component interaction."""
-        if interaction.get('type') != 3:
+        if interaction.get('type') not in {2, 3}:
             return None, None
         if not self.authorized(interaction):
             self.notifier.report(bot_last_rejected=round(time.time()*1000))
-            return ephemeral('你沒有操作這個助手的權限。'), None
+            return ephemeral('你沒有操作這個助手的權限（只限本人在控制頻道使用）。'), None
+        if interaction.get('type') == 2:
+            if (interaction.get('data') or {}).get('name') != COMMAND['name']:
+                return ephemeral('無法辨識的指令。'), None
+            return ephemeral('⏳ 正在叫出遙控…', kind=DEFERRED), self.summon(accounts)
         parts = str((interaction.get('data') or {}).get('custom_id', '')).split(':')
         if parts[:2] == ['kd', 'refresh']:
             return {'type':UPDATE, 'data':control_message(accounts)}, None
@@ -160,6 +197,8 @@ class DiscordBot:
             if entry is None or entry[0] != ident or entry[1] < time.monotonic():
                 return ephemeral('這個確認已失效或已使用過，未離箱；請重新按「離箱」。', [], UPDATE), None
             return ephemeral(f'⏳ {label}：正在送出離箱…', [], UPDATE), self.perform(ident, 'requeue', account)
+        if op == 'odds':
+            return ephemeral(f'⏳ {label}：正在讀取配率…', kind=DEFERRED), self.odds(ident, account)
         if op not in {'inspect', 'start', 'stop'}:
             return ephemeral('不支援的操作。'), None
         return ephemeral(f'⏳ {label}：正在送出「{ACTIONS[op]}」…', kind=DEFERRED), self.perform(ident, op, account)
@@ -184,13 +223,49 @@ class DiscordBot:
             return f'✅ {label}：已送出「{ACTIONS[op]}」。{tail}'
         return f'⚠️ {label}：{str(body.get("error") or "背景服務未回應")[:300]}'
 
+    async def summon(self, accounts):
+        """Post a fresh control message at the bottom of the channel and remove the old one."""
+        old, self.message_id, self.last_content = self.message_id, None, None
+        await self.update_status(self.session, accounts, force=True)
+        if not self.message_id:
+            self.message_id = old
+            return '⚠️ 遙控訊息沒有送出，請確認 Bot 能在這個頻道傳送訊息。'
+        if old and old != self.message_id:
+            await self.rest(self.session, 'DELETE', f'/channels/{self.config["channel"]}/messages/{old}')
+        return '✅ 遙控已在頻道最下方。'
+
+    async def register_command(self, session):
+        """Create or refresh the /遙控 command; idempotent, so it runs on every connection."""
+        try:
+            status, _ = await self.rest(session, 'PUT', f'/applications/{self.application_id}/commands', [COMMAND])
+        except Exception:  # Never include exception text (token safety); buttons keep working.
+            status = None
+        if status != 200:
+            self.notifier.report(bot_error=f'/遙控 指令註冊失敗（HTTP {status}）；按鈕仍可使用。')
+
+    async def odds(self, ident, account):
+        """Read the box's prize counts (same fetch-only read as the main window) and show the odds."""
+        label = plain(account.get('label') or ident, 24)
+        inventory, fresh, warning = account.get('inventory') or {}, False, ''
+        if account.get('canRefresh'):
+            status, body = await self.notifier.local_api('action', {'id':ident, 'action':'api_inventory', 'source':'discord'})
+            latest = (body.get('account') or {}).get('inventory') if status == 200 else None
+            if latest and latest.get('readAt') != inventory.get('readAt'):
+                inventory, fresh = latest, True
+            elif status != 200:
+                warning = '\n-# 這次沒讀到：' + plain(body.get('error') or '背景服務未回應', 120) + '；以下是上次資料。'
+            else:
+                warning = '\n-# 這次沒讀到新資料（頁面可能不在箱子詳細頁）；以下是上次資料。'
+        else:
+            warning = '\n-# 目前不能重新讀取（監看中或不在箱子詳細頁）；以下是上次資料。'
+        return odds_text(label, account, inventory, fresh) + warning
+
     # ---- Control message --------------------------------------------------------
     async def update_status(self, session, accounts, force=False):
         if not self.ready.is_set() or not self.config:
             return
         payload = control_message(accounts)
-        signature = json.dumps([payload['components'], payload['content'].rsplit('\n', 1)[0]],
-                               ensure_ascii=False, sort_keys=True)
+        signature = json.dumps([payload['components'], payload['embeds']], ensure_ascii=False, sort_keys=True)
         if not force and (signature == self.last_content or time.monotonic() - self.last_edit < EDIT_INTERVAL):
             return
         channel = self.config['channel']
@@ -226,6 +301,7 @@ class DiscordBot:
     async def connect_once(self, session, config):
         """One Gateway session; returns to reconnect, raises BotConfigError to wait for new settings."""
         self.config = config
+        self.session = session
         try:
             stored = json.loads(self.store.read_text(encoding='utf-8'))
             self.message_id = stored.get('message_id') if stored.get('channel') == config['channel'] else None
@@ -277,6 +353,9 @@ class DiscordBot:
                         self.ready.set()
                         self.notifier.report(bot_connected=True, bot_error=None)
                         self.last_content = None
+                        task = asyncio.create_task(self.register_command(session))
+                        self.tasks.add(task)
+                        task.add_done_callback(self.tasks.discard)
                     elif op == 0 and packet.get('t') == 'INTERACTION_CREATE':
                         task = asyncio.create_task(self.respond(session, packet['d'], self.notifier.accounts))
                         self.tasks.add(task)

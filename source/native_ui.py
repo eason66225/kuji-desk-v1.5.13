@@ -17,8 +17,8 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
 from windows_focus import find_account_window, activate_account_window, should_minimize, minimize_account_window
 
-VERSION='1.5.52'
-UI_VERSION='1.5.52'
+VERSION='1.5.53'
+UI_VERSION='1.5.53'
 # Phases where stopping the service would interrupt a live website queue.
 LIVE_PHASES={'opening','submitting','waiting','ready','leaving'}
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'

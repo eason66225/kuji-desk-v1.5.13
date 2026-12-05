@@ -78,19 +78,28 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(key=key, bad=bad), self.assertRaises(BotConfigError):
                 bot_config({**SETTINGS, key:bad})
 
-    def test_control_message_follows_main_window_flags_and_discord_limits(self):
-        accounts = [dict(ACCOUNT, id=i, label='很長的帳號名稱'*10) for i in 'ABC']
+    def test_control_message_shows_cards_and_only_available_buttons(self):
+        accounts = [dict(ACCOUNT, id=i, label='很長的*帳號*名稱'*10, note='備註'*100) for i in 'ABC']
         message = control_message(accounts)
         self.assertLessEqual(len(message['content']), 2000)
         self.assertLessEqual(len(message['components']), 5)
         self.assertEqual(message['allowed_mentions'], {'parse':[]})
+        self.assertEqual(len(message['embeds']), 3)
+        card = message['embeds'][0]
+        self.assertTrue(card['title'].startswith('A · '))
+        self.assertIn('BOX-00338', card['description'])
+        self.assertIn('前方 4 人', card['description'])
+        self.assertIn('\\*', card['title'])  # Names cannot turn into Discord formatting.
+        self.assertLessEqual(sum(len(e['title'])+len(e['description']) for e in message['embeds']), 6000)
         for row in message['components']:
-            self.assertLessEqual(len(row['components']), 5)
+            self.assertTrue(0 < len(row['components']) <= 5)
             for button in row['components']:
                 self.assertLessEqual(len(button['label']), 80)
-        first = {b['custom_id']:b['disabled'] for b in message['components'][0]['components']}
-        self.assertEqual(first, {'kd:inspect:A':False, 'kd:start:A':True, 'kd:stop:A':True, 'kd:requeue:A':False})
-        self.assertIn('BOX-00338', message['content'])
+        first = [(b['custom_id'], b['label']) for b in message['components'][0]['components']]
+        self.assertEqual(first, [('kd:inspect:A', 'A 查看'), ('kd:requeue:A', 'A 離箱')])  # Disabled ones hidden.
+        self.assertEqual(message['components'][-1]['components'][0]['custom_id'], 'kd:refresh')
+        idle = control_message([dict(ACCOUNT, canInspect=False, canRequeue=False)])
+        self.assertEqual(len(idle['components']), 1)  # No empty row; refresh only.
 
     async def test_only_owner_in_control_channel_may_press(self):
         for interaction in (click('kd:inspect:A', user=STRANGER), click('kd:inspect:A', channel='999999999999999999')):
@@ -160,6 +169,55 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         _, follow = await self.bot.handle(click('kd:inspect:A'), [ACCOUNT])
         self.assertIn('離箱流程仍在處理', await follow)
 
+    async def test_odds_rereads_box_and_shows_rates(self):
+        prizes = [{'label':'A賞', 'remaining':1, 'total':2}, {'label':'B賞', 'remaining':3, 'total':4}]
+        account = dict(ACCOUNT, canRefresh=True, inventory={'remaining':40, 'prizes':prizes, 'readAt':1})
+        message = control_message([account])
+        self.assertIn('kd:odds:A', [b['custom_id'] for b in message['components'][0]['components']])
+        fresh = {'remaining':4, 'prizes':prizes, 'readAt':2}
+        self.notifier.local_api.return_value = (200, {'ok':True, 'account':{'inventory':fresh}})
+        callback, follow = await self.bot.handle(click('kd:odds:A'), [account])
+        self.assertEqual(callback['type'], discord_bot.DEFERRED)
+        self.assertEqual(callback['data']['flags'], discord_bot.EPHEMERAL)
+        text = await follow
+        self.notifier.local_api.assert_awaited_once_with('action', {'id':'A', 'action':'api_inventory', 'source':'discord'})
+        self.assertIn('剛讀取', text)
+        self.assertIn('25.0%', text)   # 1 of 4 remaining.
+        self.assertIn('75.0%', text)
+        self.assertIn('1／2', text)
+
+    async def test_odds_without_reread_uses_last_data_and_says_so(self):
+        prizes = [{'label':'A賞', 'remaining':2, 'total':2}]
+        account = dict(ACCOUNT, inventory={'remaining':8, 'prizes':prizes, 'readAt':1796450000000})
+        _, follow = await self.bot.handle(click('kd:odds:A'), [account])
+        text = await follow
+        self.notifier.local_api.assert_not_awaited()
+        self.assertIn('25.0%', text)
+        self.assertIn('上次資料', text)
+        _, follow = await self.bot.handle(click('kd:odds:A'), [dict(ACCOUNT, inventory={})])
+        self.assertIn('還沒有', await follow)
+
+    async def test_summon_command_reposts_panel_and_deletes_old(self):
+        command = dict(click(''), type=2, data={'name':'remote'})
+        self.bot.ready.set()
+        self.bot.session = object()
+        self.bot.message_id = 'old'
+        calls = []
+        async def rest(session, method, path, payload=None, auth=True):
+            calls.append((method, path))
+            return (200, {'id':'new'}) if method == 'POST' else (204, {})
+        self.bot.rest = rest
+        callback, follow = await self.bot.handle(command, [ACCOUNT])
+        self.assertEqual(callback['type'], discord_bot.DEFERRED)
+        self.assertIn('最下方', await follow)
+        self.assertEqual(calls, [('POST', f'/channels/{CHANNEL}/messages'), ('DELETE', f'/channels/{CHANNEL}/messages/old')])
+        self.assertEqual(self.bot.message_id, 'new')
+        stranger = dict(command, member={'user':{'id':STRANGER}})
+        callback, follow = await self.bot.handle(stranger, [ACCOUNT])
+        self.assertIsNone(follow)
+        callback, follow = await self.bot.handle(dict(command, data={'name':'other'}), [ACCOUNT])
+        self.assertIsNone(follow)
+
 
 class FakeWS:
     def __init__(self, packets, close_code):
@@ -190,6 +248,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             notifier = FakeNotifier(folder)
             bot = DiscordBot(notifier)
             bot.respond = AsyncMock()
+            bot.register_command = AsyncMock()
             ws = FakeWS([{'op':10, 'd':{'heartbeat_interval':41250}},
                          {'op':0, 's':1, 't':'READY', 'd':{'application':{'id':'777'}}},
                          {'op':0, 's':2, 't':'INTERACTION_CREATE', 'd':click('kd:inspect:A')}], 4004)
@@ -204,6 +263,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             for _ in range(3):
                 await asyncio.sleep(0)
             bot.respond.assert_awaited_once()
+            bot.register_command.assert_awaited_once_with(session)  # /遙控 registered after READY.
 
     async def test_changed_settings_reconnect(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -231,7 +291,7 @@ class ManagerWhitelistTests(unittest.IsolatedAsyncioTestCase):
             a.inspect_current = AsyncMock()
             headers = {'Host':'127.0.0.1:18766', 'Authorization':'Bearer '+m.token}
             async with TestClient(TestServer(create_app(m)), headers=headers) as client:
-                for action in ('restart', 'reset', 'open', 'config', 'label', 'navigate'):
+                for action in ('restart', 'reset', 'open', 'config', 'label', 'navigate', 'inventory'):
                     response = await client.post('/api/action', json={'id':'A', 'action':action,
                                                                       'source':'discord', 'confirmed':True})
                     self.assertEqual(response.status, 400, action)
