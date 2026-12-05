@@ -70,6 +70,8 @@
 - 每帳號一張卡片（A 藍、B 綠、C 橘）：階段、箱號、前方人數、剩餘籤數、備註。
 - 按鈕只顯示**目前能按的**，判斷與主視窗完全相同（`canInspect`／`canStart`／`canStop`／`canRequeue`；配率看 `canRefresh` 或已有獎項資料）。
 - 訊息 ID 存在 Runtime 的 `discord-control.json`；訊息被刪掉（404）就重新貼一則。
+- 卡片等寬（1.5.60）：每張卡片附同一張 400×1 透明圖（`kd-width.png`，每次貼文／編輯一起上傳），卡片寬度不再隨文字長短變化。Discord 若拒收此圖，自動改為不附圖繼續更新。
+- 永遠在最下方（1.5.60）：每 10 秒讀一次頻道的最後一則訊息 ID（`GET /channels/{id}`，不讀內容、不需額外權限或 intents）；比控制訊息新，就貼一則新的控制訊息並刪掉舊的。
 
 ### 5.3 按一個按鈕
 1. Discord 經 Gateway 送來 `INTERACTION_CREATE`。
@@ -85,6 +87,7 @@
 | 停止 | `stop` | |
 | 離箱 | `requeue`（`confirmed:true`） | 先跳確認，見 5.4 |
 | 配率 | `api_inventory` | 只讀 fetch，與主視窗「重新讀取籤數」相同；回覆各賞剩餘／原始與機率 |
+| 重整 | `reload` | 1.5.58 起。只在箱頁、且排隊／待命或 Cloudflare 驗證暫停中出現（1.5.59）；輪到或操作中不出現。對該帳號 Chrome 做整頁重新整理（F5），不點網站任何按鈕 |
 | 更新 | 無 | 只用最新狀態重畫控制訊息 |
 
 ### 5.4 離箱確認
@@ -104,7 +107,7 @@
 
 - **不開埠**：只有向外連線；本機 API 的 Host／Origin 限制完全沒放寬。
 - **身分**：每次點擊與指令都核對本人使用者 ID＋控制頻道。頻道裡其他人看得到訊息，但按了不會執行。
-- **白名單**：背景服務對 `source:'discord'` 只接受 `inspect`、`start`、`stop`、`requeue`、`api_inventory`；開啟、重啟、重設、改設定、改名、導覽一律拒絕。
+- **白名單**：背景服務對 `source:'discord'` 只接受 `inspect`、`start`、`stop`、`requeue`、`api_inventory`、`reload`；開啟、重啟、重設、改設定、改名、導覽一律拒絕。
 - **網站操作範圍不變**：手機只遙控助手。輪到後的抽籤、付款、Cloudflare 驗證仍由本人在電腦處理；助手不付款、不處理驗證碼。
 - **權杖**：只存在 Runtime 的 `discord.json`（不進 git、不打包）；設定視窗遮蔽顯示；錯誤訊息一律不帶例外內容，避免帶出權杖。
 - **最小權限**：Gateway intents 為 0；邀請只要「檢視頻道」「傳送訊息」（permissions=3072）。

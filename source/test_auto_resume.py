@@ -2,6 +2,7 @@
 import asyncio
 import json
 from pathlib import Path
+from urllib.parse import urlparse
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -152,6 +153,82 @@ class CloudflareWaitTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(len(reads), limit)
             a.start.assert_awaited_once()
             self.assertIn('Cloudflare 驗證已通過，已接續原本工作', [e['message'] for e in a.events])
+
+
+LIST = """<ul class="selectbox__box-list">
+<li class="selectbox__box-list-item"><span class="selectbox__text--product-amount">残0枚</span><a class="BOX-01343 191B9185107FAACC"></a></li>
+<li class="selectbox__box-list-item"><span class="selectbox__text--product-amount">残70枚</span><a class="BOX-01344 28DF992676A83025"></a></li>
+<li class="selectbox__box-list-item"><span class="selectbox__text--product-amount">残30枚</span><a class="BOX-01345 1234567890ABCDEF"></a></li></ul>"""
+BOX_PAGE = ORIGIN + DETAIL_PATH + '?shop=0&pid=sap_0000008694&lbdid=28DF992676A83025&pno=1'
+
+
+class Page:
+    def __init__(self, url, queued=False):
+        self.url, self.queued, self.visited = url, queued, []
+    def is_closed(self):
+        return False
+    async def content(self):
+        return LIST if urlparse(self.url).path == LIST_PATH else '<p>box page</p>'
+    async def goto(self, url, **_):
+        self.visited.append(url)
+        self.url = url
+    async def evaluate(self, _):
+        return {'text':'', 'ready':False, 'number':None, 'exitVisible':self.queued, 'url':self.url}
+
+
+class SingleStartTests(unittest.IsolatedAsyncioTestCase):
+    """2026-12-05: six observers saw one returned list, six hunts raced on BOX-01344 and none queued."""
+    async def asyncSetUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.a = Manager(Path(self.folder.name)).accounts['A']
+        self.a.config = dict(CONFIG)
+
+    async def asyncTearDown(self):
+        self.folder.cleanup()
+
+    async def test_stale_observer_does_not_start_a_second_hunt(self):
+        a = self.a
+        a.phase, a.page, a.start = 'waiting', Page(URL), AsyncMock()
+        a.task = asyncio.create_task(real_sleep(10))   # Someone else's live observer.
+        self.assertTrue(await a.reconcile_queue_page({'url':URL}))
+        a.start.assert_not_awaited()
+        self.assertEqual(a.phase, 'waiting')
+        a.task.cancel()
+        a.task = None                                   # The owning path (inspect) still restarts once.
+        self.assertTrue(await a.reconcile_queue_page({'url':URL}))
+        a.start.assert_awaited_once()
+
+    async def test_second_start_while_first_is_running_is_refused(self):
+        a, gate = self.a, asyncio.Event()
+        async def slow(_):
+            await gate.wait()
+        a._start = AsyncMock(side_effect=slow)
+        first = asyncio.create_task(a.start(CONFIG))
+        await real_sleep(0)
+        with self.assertRaises(ValueError):
+            await a.start(CONFIG)
+        gate.set()
+        await first
+        a._start.assert_awaited_once()
+        self.assertFalse(a.starting)
+
+    async def test_start_on_unqueued_box_page_returns_to_list_and_keeps_that_box(self):
+        a = self.a
+        a.phase, a.page, a.hunt = 'idle', Page(BOX_PAGE), AsyncMock()
+        await a.start(CONFIG)
+        self.assertEqual(a.page.visited, [CONFIG['url']])
+        self.assertEqual(a.phase, 'watching')
+        self.assertEqual(a.baseline, 1343)              # BOX-01344 is still full, so it can be queued.
+        self.assertIn('目前箱頁未在隊伍中，已返回選箱列表再開始監看', [e['message'] for e in a.events])
+
+    async def test_start_on_box_page_never_leaves_a_queue(self):
+        a = self.a
+        a.phase, a.page, a.hunt = 'idle', Page(BOX_PAGE, queued=True), AsyncMock()
+        with self.assertRaises(ValueError):
+            await a.start(CONFIG)
+        self.assertEqual(a.page.visited, [])
+        self.assertEqual(a.phase, 'idle')
+        self.assertFalse(a.starting)
 
 
 if __name__ == '__main__':

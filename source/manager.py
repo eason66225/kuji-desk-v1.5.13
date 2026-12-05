@@ -51,8 +51,8 @@ from plain_chrome import chrome_listening, connect_account_chrome
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.55'
-DISCORD_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'api_inventory':'查詢配率'}
+VERSION = '1.5.60'
+DISCORD_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'api_inventory':'查詢配率', 'reload':'重整頁面'}
 NOTIFIER_KEEPALIVE_SECONDS = 30
 REATTACH_SECONDS = 30          # Retry taking over a still-running account Chrome after a restart or drop.
 ORIGIN = 'https://on-line.1kuji.com'
@@ -201,6 +201,7 @@ class Account:
         self.profile_context_id = None
         self.browser = None
         self.requeue_task = None
+        self.starting = False
         self.context = self.page = self.task = None
         self.http_session: 'aiohttp.ClientSession | None' = None
         self.user_id: 'str | None' = None
@@ -290,6 +291,7 @@ class Account:
                 'canInspect':opened and self.phase not in {'opening','submitting','leaving'},
                 'canRefresh':opened and not self.cloudflare_paused and self.phase not in {'watching','opening','submitting','leaving'}
                     and page_url and page_url.netloc == 'on-line.1kuji.com' and page_url.path == DETAIL_PATH,
+                'canReload':self.reload_allowed(),
                 'events':self.events[-500:], 'config':self.config,
                 'nextCheckAt':self.next_check, 'url':self.page.url if opened else None,
                 'canStart':(has_session or opened) and self.phase in {'idle','closed'},
@@ -847,6 +849,31 @@ class Account:
             self.event(kind+'查詢暫未取得有效資料，保留上次數值；請檢查登入、網站訊息或連線。')
 
     async def start(self, data):
+        # One start at a time: observers that all see the same returned list must not each begin a hunt (1.5.56).
+        if self.starting:
+            raise ValueError('此帳號正在開始監看，請稍候；不會重複啟動。')
+        self.starting = True
+        try:
+            await self._start(data)
+        finally:
+            self.starting = False
+
+    async def leave_unqueued_box(self):
+        """From a box page this account is not queued on, go back to the list before watching.
+
+        Returns the box id when it belongs to the same product, so the hunt may still pick it.
+        """
+        signal = await self.read_detail()
+        if signal.get('exitVisible') or signal.get('ahead') is not None or signal.get('ready'):
+            raise ValueError('目前仍在此箱隊伍中，不會離開；要換箱請用「離箱」。')
+        query = parse_qs(urlparse(self.page.url).query)
+        same = query.get('pid', [''])[0] == self.config.get('pid')
+        await self.page.goto(self.config['url'], wait_until='domcontentloaded', timeout=30000)
+        self.clear_queue_state()
+        self.event('目前箱頁未在隊伍中，已返回選箱列表再開始監看')
+        return query.get('lbdid', [''])[0].upper() if same else None
+
+    async def _start(self, data):
         if self.phase not in {'idle','closed'}:
             raise ValueError('此帳號已有任務。先檢查網站狀態，再結束本次任務；不會覆蓋或重送。')
         # Require either a live HTTP session (cookie synced) or an open browser.
@@ -894,12 +921,18 @@ class Account:
             has_session = bool(self.http_session and not self.http_session.closed)
         if not has_session and not browser_open:
             raise ValueError('尚未登入或 Cookie 無效，請在獨立視窗重新登入。')
+        held = None
+        if browser_open and urlparse(self.page.url).path == DETAIL_PATH:
+            held = await self.leave_unqueued_box()
         # Establish baseline: use visible DOM if browser is open, otherwise HTTP fetch.
         if browser_open:
             boxes = parse_boxes(await self.page.content())
         else:
             boxes = await self.fetch_boxes()
         self.baseline = max((b['seq'] for b in boxes), default=0)
+        held = next((b for b in boxes if held and b['id'] == held and b['amount'] == self.config['count']), None)
+        if held:   # The box the person was looking at is still full: let the hunt queue it.
+            self.baseline = min(self.baseline, held['seq'] - 1)
         self.phase, self.note = 'watching', f'基準 BOX-{self.baseline:05d}，等待新開滿箱。'
         self.target, self.queue_no = None, None
         self.queue_ahead, self.inventory = None, {}
@@ -962,6 +995,9 @@ class Account:
         if url.path == LIST_PATH:
             if signal.get('exitVisible') or signal.get('ahead') is not None or (signal.get('number') or 0) > 0:
                 return False
+            if self.starting or (self.task and not self.task.done() and self.task is not asyncio.current_task()):
+                # A stale observer: the current one (or a start already under way) owns this return.
+                return True
             # A returned list must never keep a stale personal rank or box lock.
             try:
                 boxes = parse_boxes(await self.page.content())
@@ -1426,6 +1462,21 @@ class Account:
             pass
         finally:
             self._healing = False
+
+    def reload_allowed(self):
+        """Phone 重整 (F5): a box page while queued, idle, or held by a Cloudflare check (1.5.59).
+
+        Never on the turn or order pages (the site forbids reloading there) and never mid-operation.
+        A Cloudflare pause only counts while its watch runs, i.e. it began from watching or queueing.
+        """
+        if not self.page or self.page.is_closed():
+            return False
+        url = urlparse(self.page.url)
+        if url.netloc != 'on-line.1kuji.com' or url.path != DETAIL_PATH:
+            return False
+        if self.cloudflare_paused:
+            return bool(self.cloudflare_task and not self.cloudflare_task.done())
+        return self.phase in {'idle', 'waiting'}
 
     async def refresh_inventory(self):
         if self.phase in {'opening','submitting','leaving'} or not self.page or self.page.is_closed():
@@ -1896,6 +1947,13 @@ def create_app(manager):
                 await a.restart_account(data)
             elif command == 'api_inventory':
                 await a.query_inventory_api()
+            elif command == 'reload':
+                if not a.reload_allowed():
+                    raise ValueError('目前不能重整：只在箱頁排隊、待命或 Cloudflare 驗證時可用，輪到或操作中時網站禁止重新整理。')
+                try:
+                    await a.refresh_inventory()
+                except CloudflarePaused:
+                    a.event('已重整頁面，Cloudflare 驗證仍在；通過後會自動接續')
             elif command == 'inventory':
                 try:
                     await a.query_inventory_api()

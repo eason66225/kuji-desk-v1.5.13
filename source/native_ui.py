@@ -15,10 +15,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, urlencode, urlparse
 from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
-from windows_focus import find_account_window, activate_account_window, should_minimize, minimize_account_window
+from windows_focus import find_account_window, activate_account_window, should_minimize, minimize_account_window, foreground_window
 
-VERSION='1.5.55'
-UI_VERSION='1.5.55'
+VERSION='1.5.60'
+UI_VERSION='1.5.60'
 # Phases where stopping the service would interrupt a live website queue.
 LIVE_PHASES={'opening','submitting','waiting','ready','leaving'}
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
@@ -139,7 +139,9 @@ class NativeUI:
         self.runtime=Path(runtime);self.client=Client(runtime)
         self.root=root or tk.Tk();self.root.title('suto 1 ban kuji · 獨立視窗 v'+UI_VERSION)
         self.activated_at=0.0
+        self.last_foreground=(None,0.0)  # Last window other than this helper that was active, and when.
         self.root.bind('<Activate>',lambda event:setattr(self,'activated_at',time.monotonic()) if event.widget is self.root else None,add='+')
+        if os.name=='nt':self.root.after(200,self.track_foreground)
         self.root.geometry('1280x980');self.root.minsize(1080,850);self.root.configure(bg=BG)
         self.icon=tk.PhotoImage(file=str(Path(__file__).with_name('logo.png')))
         self.root.iconphoto(True,self.icon)
@@ -580,6 +582,17 @@ class NativeUI:
         self.batch('api_inventory')
         self.submit('poll',lambda:self.client.call(timeout=3))
 
+    def track_foreground(self):
+        """Remember the last other active window, so the window button knows what the person saw."""
+        if self.closed:return
+        try:
+            current=foreground_window()
+            if current and current!=int(self.root.wm_frame(),16):
+                self.last_foreground=(current,time.monotonic())
+        except (OSError,ValueError,tk.TclError):
+            pass
+        self.root.after(200,self.track_foreground)
+
     def poll(self):
         if self.closed:return
         now = time.time()
@@ -696,14 +709,19 @@ class NativeUI:
 
 
     def act(self,ident,action):
+        if action == 'open' and os.name == 'nt' and self.accounts.get(ident, {}).get('opened'):
+            # The card button reads 「切回視窗」 once Chrome is open; it must use the window toggle
+            # below, not ask the service to open (which only ever brought Chrome forward).
+            action = 'focus'
         if action == 'focus' and os.name == 'nt':
-            # Read on the Tk thread at click time: did this click just bring the helper forward?
-            just_activated = time.monotonic()-getattr(self,'activated_at',0) < 1.5
-            try:gui_hwnd=int(self.root.wm_frame(),16)
-            except (tk.TclError,ValueError):gui_hwnd=0
+            # Read on the Tk thread at click time: was the person in that Chrome just before?
+            now = time.monotonic()
+            just_activated = now-getattr(self,'activated_at',0) < 1.5
+            previous, seen_at = getattr(self,'last_foreground',(None,0.0))
+            recent = just_activated or now-seen_at < 1.0
             def focus_account():
                 window = find_account_window(self.runtime, ident)
-                if should_minimize(window, gui_hwnd, just_activated):
+                if should_minimize(window, recent and previous == window['hwnd']):
                     return {'minimizeWindow':window}
                 self.client.call('action', {'id':ident, 'action':'focus'}, timeout=10)
                 return {'focusWindow':window}

@@ -21,43 +21,18 @@ def user32():
     return api
 
 
-def is_cloaked(hwnd):
-    # Windows on another virtual desktop are "visible" but not on screen; skip them.
-    try:
-        value = wintypes.DWORD()
-        dwm = ctypes.WinDLL('dwmapi')
-        return dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(value), ctypes.sizeof(value)) == 0 and bool(value.value)
-    except (OSError, AttributeError):
-        return False
+def foreground_window():
+    return user32().GetForegroundWindow() or None
 
 
-def window_below(api, gui_hwnd, cloaked=is_cloaked):
-    """First normal on-screen window directly under the helper window in Z-order."""
-    own, hwnd = wintypes.DWORD(), gui_hwnd
-    api.GetWindowThreadProcessId(gui_hwnd, ctypes.byref(own))
-    for _ in range(500):  # shortcut: bounded walk instead of tracking every window.
-        hwnd = api.GetWindow(hwnd, 2)  # GW_HWNDNEXT
-        if not hwnd:
-            return None
-        owner = wintypes.DWORD()
-        api.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        style = api.GetWindowLongW(hwnd, -20) & 0xFFFFFFFF  # GWL_EXSTYLE
-        if (owner.value == own.value or not api.IsWindowVisible(hwnd) or api.IsIconic(hwnd)
-                or api.GetWindow(hwnd, 4) or not api.GetWindowTextLengthW(hwnd)  # GW_OWNER
-                or style & (0x8 | 0x80 | 0x8000000) or cloaked(hwnd)):  # TOPMOST|TOOLWINDOW|NOACTIVATE
-            continue
-        return hwnd
-    return None
+def should_minimize(window, was_in_front, api=None):
+    """Same as clicking a program on the Windows taskbar (1.5.59).
 
-
-def should_minimize(window, gui_hwnd, gui_just_activated):
-    """Taskbar-like toggle: the click itself pulled the helper over this Chrome."""
-    if not gui_just_activated or not gui_hwnd:
-        return False
-    api = user32()
-    if api.IsIconic(window['hwnd']):
-        return False
-    return window_below(api, gui_hwnd) == window['hwnd']
+    Chrome was the active window right before this click: minimize it. Otherwise (minimized,
+    behind other windows, or just beside the helper): bring it forward.
+    """
+    api = api or user32()
+    return bool(was_in_front) and not api.IsIconic(window['hwnd'])
 
 
 def minimize_account_window(window):

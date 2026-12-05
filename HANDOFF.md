@@ -1384,3 +1384,155 @@
   - 無。本人決定「列表 1 小時無箱」與「列表無法辨識」兩種自動停止維持原樣（通常代表網站異常或登出，不改成重試）。
 - 狀態：完成
 
+### H-081 ｜ 2026-12-05 19:10 ｜ 寄件：製作A → 收件：人類
+- 類型：修正
+- 任務：T-025
+- 內容：
+  - 本人回報：帳號 A 無法從 Discord 接續排隊。查 events-A 與 /api/state：
+    - 18:41:52 Discord 離箱，點網站退出入口逾時 8 秒（本輪未改）；18:42:40 網站仍回到選箱列表。
+    - 同一秒內「已確認返回同商品選箱列表，自動重新監看」與「開始監看新 70 枚箱」各出現 6 次：多個殘留觀察流程各自呼叫 start()，而 start() 在設定 watching 前有 await，6 個都通過了階段檢查，產生 6 個 hunt。
+    - 18:45:18 BOX-01344（70 枚）出現，3 個以上 hunt 同時開箱頁，出現 ERR_ABORTED、Execution context was destroyed，排隊按鈕一次都沒按到，A 停在 1344 箱頁、未入隊。
+    - 18:49～18:50 Discord「開始」兩次失敗：Chrome 在箱頁，start() 對箱頁做 parse_boxes 讀不到箱子；主視窗有「返回選箱列表」，Discord 沒有。
+  - 本人同意修改兩處（1.5.56）：
+    - start() 改單一進行（self.starting）；同時第二次呼叫直接拒絕。reconcile_queue_page 在列表分支若不是目前的觀察任務（或已有 start 進行中）就直接結束，不清狀態、不再啟動。
+    - start() 在箱頁且未在隊伍（無退出鈕、無順位、未輪到）時，先回設定的選箱列表再取基準；若原箱同商品且仍是滿箱，基準設為該箱前一號，讓監看可以排它。在隊伍中則拒絕，不離開。
+  - 新增測試 4 項於 source/test_auto_resume.py（SingleStartTests）。經本人同意執行（venv Python，每次限 120 秒）：test_auto_resume 13/13、Windows 全套 146/146 通過（14 秒），只代表離線通過；輸出有 test_manager 假物件未 await 的 RuntimeWarning，非失敗。
+  - SOURCE-SHA256.json 已重算。未 commit、未打包。目前 1.5.55 服務照常運作，未動任何帳號。
+- 改動檔案：source/manager.py、source/native_ui.py（版本號）、source/test_auto_resume.py、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定 commit。BOX-01344 是否手動排由本人決定。
+- 狀態：完成（打包與換版見 H-082）
+
+### H-082 ｜ 2026-12-05 19:05 ｜ 寄件：製作A → 收件：人類
+- 類型：交付
+- 任務：T-025
+- 內容：
+  - 依本人指示「打包並啟用」：未 commit，以工作區打包 1.5.56 分享版（build_exe.py --share，venv Python）。
+  - 輸出：桌面 kuji-desk\build-1.5.56\KujiDesk-share-v1.5.56\KujiDesk.exe，58,650,726 bytes，SHA-256 fc53515886a9c01fb3de96a40084c345b386833bc48a7731888ee771f44cfd8d。PYZ 內含 manager、discord_bot、plain_chrome；warn 檔只有既有的平台性缺漏。
+  - 換版前：A 待命（停在 BOX-01344 箱頁）、B 監看、C 排 BOX-01344 前方 12。
+  - 1.5.55 主視窗關閉時跳出「正在排隊，確定關閉？」對話框，改經 API 停服務、再結束舊主視窗程序；Chrome 三埠保留。建立捷徑「一番賞助手 v1.5.56 單一監看修正版」並啟動，服務回報 1.5.56，舊通知程序自行結束，新 Bot 已連線。
+  - **換版中斷了 B**：B 在 19:00:15 剛發現 BOX-01354 並在載入箱頁，停服務時被中止（未按排隊）。新服務自動接回後 B 停在 1354 箱頁、待命。製作A 立刻對 B 送「開始」：這正是 1.5.56 第 2 項修正的情況，實站結果——自動回列表、基準設為 BOX-01353，19:01:45 單次點擊排入 1354，前方 71 人。延誤約 90 秒。教訓：換版前應確認沒有帳號處於「發現新箱／開箱中」，B 在監看時應等待或先問本人。
+  - C 自動接回，仍為 1344 前方 12。A 換版前為待命、無接續紀錄，所以沒有自動接回（顯示未開啟）；製作A 以「開啟」接回 A 的原分頁（不換頁），A 現為待命、停在 1344 箱頁。
+  - 實站驗證：在未排隊箱頁按開始可回列表並排入原箱（B）。未實站驗證：多個觀察流程同時回列表時只啟動一個監看。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定 commit；A 是否開始監看由本人決定（1344 已非滿箱，A 開始後會等下一個新箱）。
+- 狀態：完成
+
+### H-083 ｜ 2026-12-05 19:40 ｜ 寄件：製作A → 收件：人類
+- 類型：修正
+- 任務：T-025
+- 內容：
+  - 本人回報兩件事：DC 收到 Cloudflare 驗證通知，但到 Chrome 已看不到驗證；「切回視窗」不會照「點一下出現、再點一下縮小」循環。
+  - Cloudflare：今日紀錄從「要求真人驗證」到「畫面消失」為 10、20、22、70、226 秒；短的多半自己通過。通知程序改為同一次驗證持續 CLOUDFLARE_NOTIFY_SECONDS（本人指定 20 秒）才送 DC；中途消失不送；同一次仍只送一次。本機彈窗未改，仍立即。
+  - 切回視窗：原邏輯要「這次點擊剛把助手帶到前面」且「Chrome 在助手正下方」才縮小，並排或中間夾視窗時永遠只叫出。改為主視窗記住此按鈕上次叫出的 Chrome 視窗：同一視窗且未縮小就縮小，其他情況（已縮小、尚未用按鈕叫出、Chrome 換了視窗）一律叫出。移除 windows_focus 的 window_below、should_minimize、is_cloaked 與主視窗的 activated_at。
+  - 測試：test_notifications 新增 1 項（20 秒門檻）；test_windows_focus 改為 is_minimized 1 項與按鈕循環 2 項（移除舊 Z 順序 2 項）。本人指示「直接測試打包換版」：Windows 全套 148/148 通過（14 秒），只代表離線通過。
+  - 版本 1.5.57；SOURCE-SHA256.json 已重算。1.5.56 的改動與本次一起尚未 commit。
+- 改動檔案：source/notifications.py、source/windows_focus.py、source/native_ui.py、source/manager.py（版本號）、source/test_notifications.py、source/test_windows_focus.py、source/使用說明.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：實際按幾次「切回視窗」確認循環；下次遇到 Cloudflare 時確認 20 秒門檻是否合適。
+- 狀態：完成（打包換版見 H-084）
+
+### H-084 ｜ 2026-12-05 19:50 ｜ 寄件：製作A → 收件：人類
+- 類型：交付
+- 任務：T-025
+- 內容：
+  - 依本人指示，未 commit，以工作區打包 1.5.57 分享版。輸出：桌面 kuji-desk\build-1.5.57\KujiDesk-share-v1.5.57\KujiDesk.exe，58,649,646 bytes，SHA-256 9e617738365f5a4330e4231cad6680615407ff88aa7abae6f71dc65ef45ea87a；PYZ 內含 manager、notifications、windows_focus、discord_bot。
+  - 換版前先確認：A 排 BOX-01357 前方 21、B 排 1354 前方 58、C 排 1344 前方 8，沒有帳號在監看或開箱中（記取 H-082 中斷 B 的教訓）。
+  - 經 API 停 1.5.56 服務、結束舊主視窗；Chrome 三埠保留。新增捷徑「一番賞助手 v1.5.57 視窗切換修正版」並啟動。服務回報 1.5.57，三帳號自動接回：A 前方 20、B 56、C 2，隊伍未中斷；新通知程序與 Bot 已連線。
+  - 未實站驗證：「切回視窗」輪流循環、Cloudflare 20 秒門檻。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：實測切回視窗；決定 commit（1.5.56＋1.5.57）。
+- 狀態：完成
+
+### H-085 ｜ 2026-12-05 20:10 ｜ 寄件：製作A → 收件：人類
+- 類型：修正
+- 任務：T-025
+- 內容：
+  - 本人要求：Discord 新增「重整」按鈕；回報「切回視窗」仍要按兩次。
+  - 重整：新增本機 API 動作 `reload`（只呼叫 refresh_inventory，即主視窗的 F5 整頁重新整理，不點網站按鈕），列入 Discord 白名單（事件「收到 Discord 遙控：重整頁面」）。按鈕只在 canRefresh 且頁面是箱頁時顯示；每列最多 5 顆。原「🔄 更新」不變，仍只重畫面板。
+  - 切回視窗：1.5.57 的固定輪流在「叫出 Chrome → 點回助手（助手蓋住 Chrome）→ 再按」時會先縮小一個看不到的視窗，所以要按兩次。改為看實際可見性：Chrome 未縮小，且（點擊前一刻正在用 Chrome，或沒有任何視窗擋住它，包括助手）才縮小；否則叫出。主視窗每 200 ms 記錄最後一個非助手的前景視窗；遮擋判斷用 DWM 實際外框（貼邊並排不算重疊），略過工具視窗、透明、縮小、其他桌面與 Chrome 自身視窗。
+  - 測試：test_discord_bot 新增 2 項；test_windows_focus 改為遮擋判斷、縮小判斷、按鈕 2 項。自動模式先擋下未經同意的執行；本人隨後指示「直接改完測試打包」：Discord＋視窗 29/29、Windows 全套 151/151 通過（14 秒），只代表離線通過。
+  - 打包 1.5.58 分享版（未 commit）：桌面 kuji-desk\build-1.5.58\KujiDesk-share-v1.5.58\KujiDesk.exe，58,651,878 bytes，SHA-256 ef7c6af6b659959af0111e2dc80244b0b8ec302c57cc635ca7c4b7d20dd58706；PYZ 內含 manager、notifications、windows_focus、discord_bot。**尚未換版**，目前仍跑 1.5.57。
+  - 版本 1.5.58；SOURCE-SHA256.json 已重算。未 commit、未打包。
+- 改動檔案：source/discord_bot.py、source/manager.py、source/windows_focus.py、source/native_ui.py、source/test_discord_bot.py、source/test_windows_focus.py、source/DISCORD_REMOTE.md、source/使用說明.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定何時換版；換版後實測「切回視窗」與 Discord「重整」。
+- 狀態：完成（換版見 H-086）
+
+### H-086 ｜ 2026-12-05 20:25 ｜ 寄件：製作A → 收件：人類
+- 類型：交付
+- 任務：T-025
+- 內容：
+  - 依本人指示「現在換」：換版前確認 A 排 BOX-01357 前方 4、B 排 1354 前方 4、C 排 1344 前方 7，無帳號在監看或開箱中。
+  - 經 API 停 1.5.57 服務、結束舊主視窗；Chrome 三埠保留。新增捷徑「一番賞助手 v1.5.58 重整按鈕版」並啟動。服務回報 1.5.58，三帳號自動接回：A 前方 4、B 3、C 7，隊伍未中斷；新通知程序與 Bot 已連線。
+  - 未實站驗證：Discord「重整」按鈕、「切回視窗」可見性判斷、Cloudflare 20 秒門檻。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：實測上述三項；決定 commit（1.5.56～1.5.58）。
+- 狀態：完成
+
+### H-087 ｜ 2026-12-05 20:45 ｜ 寄件：製作A → 收件：人類
+- 類型：修正
+- 任務：T-025
+- 內容：
+  - 本人提供兩段錄影：19:58:45（1.5.58，標題列 v1.5.58）按「切回視窗」只會把 Chrome 叫到前面、從不縮小；19:59:49 示範想要的效果：點工作列上的 Chrome 圖示，一下出現、一下縮小。
+  - 根因：帳號已開啟後，卡片按鈕文字變成「切回視窗」，但動作仍是 `open`；act() 只在 `focus` 時走視窗切換，所以送到背景服務的 `open`（對已開啟帳號就是 CDP 置前）。1.5.47 起的切換判斷、1.5.57 與 1.5.58 的修改都沒有被執行到。之前回報「要按兩次」也是這個原因。
+  - 修正（1.5.59）：已開啟帳號在 Windows 上按此鈕改走 `focus` 視窗切換，不再呼叫服務的 `open`。判斷改為與工作列相同：Chrome 是點擊前一刻的作用中視窗（主視窗每 200 ms 記錄最後一個非助手前景視窗，或助手剛被這次點擊叫到前面）且未縮小 → 縮小；其他一律叫出。移除 1.5.58 的遮擋判斷（covered、frame、is_cloaked）。
+  - 已用現場視窗核對（只讀）：find_account_window 取得的 hwnd 與 GetForegroundWindow 同型別；Tk wm_frame 與前景視窗 hwnd 一致（另開 1 秒透明測試視窗確認）。
+  - 測試：test_windows_focus 改為工作列判斷 1 項、按鈕 3 項（含「已開啟帳號按鈕不送 open」）。本人同意後執行：test_windows_focus 9/9、Windows 全套 151/151 通過（15 秒），只代表離線通過。版本 1.5.59；SOURCE-SHA256.json 已重算。未 commit。
+  - 打包：桌面 kuji-desk\build-1.5.59\KujiDesk-share-v1.5.59\KujiDesk.exe，58,651,176 bytes，SHA-256 4e6464b10de21c48c6da7b6eb7aa5b8c674d4c108eb3b57bf5fce52add553e75。
+  - **暫緩換版**：換版前檢查發現 B 在 20:04:06 進入 Cloudflare 真人驗證暫停，而且前方只剩 1 人（A 前方 4、C 前方 5）。此時重啟服務可能打斷 B 即將輪到的隊伍，所以沒有換版，仍跑 1.5.58。
+- 改動檔案：source/windows_focus.py、source/native_ui.py、source/manager.py（版本號）、source/test_windows_focus.py、source/使用說明.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：處理 B 的 Cloudflare 驗證；B 輪到並處理完後告知，再換 1.5.59。
+- 狀態：完成（換版見 H-089）
+
+### H-088 ｜ 2026-12-05 21:00 ｜ 寄件：製作A → 收件：人類
+- 類型：修正
+- 任務：T-025
+- 內容：
+  - 本人以手機截圖詢問：A、B 在 Cloudflare 驗證時沒有「重整」按鈕；按鈕不要灰色。
+  - 原因：重整沿用 canRefresh，而 canRefresh 在 cloudflare_paused 時為假，正好藏起來。灰色是 Discord 的 secondary 樣式（查看、停止、重整）。
+  - 修改（併入尚未換上的 1.5.59，版本號不變）：
+    - 新增 Account.reload_allowed() 與狀態欄位 canReload：Chrome 在箱頁，且（待命或排隊），或 Cloudflare 暫停而其等待任務仍在跑（代表暫停前是監看或排隊）。輪到（ready）、開箱、送出、離箱中一律否，因為網站禁止在輪到頁重新整理，原 check_cloudflare 也只對監看／排隊自動重整。
+    - 服務端 `reload` 先核對 reload_allowed，不符回錯；重整後若仍是 Cloudflare 驗證，不當成錯誤，記事件「已重整頁面，Cloudflare 驗證仍在；通過後會自動接續」，原本的等待任務照常接續。
+    - Discord 按鈕改用 canReload；顏色：查看／開始／重整綠、停止／配率／更新藍紫、離箱紅，不再有灰色。
+  - 測試：test_discord_bot 重整測試改用 canReload，新增 Cloudflare 暫停仍顯示、無灰色、服務端拒絕與 Cloudflare 仍在的處理、reload_allowed 各階段。本人同意後執行：test_discord_bot 21/21、Windows 全套 152/152 通過（14 秒），只代表離線通過。SOURCE-SHA256.json 已重算。
+  - 重新打包 1.5.59（覆蓋 H-087 的舊檔）：桌面 kuji-desk\build-1.5.59\KujiDesk-share-v1.5.59\KujiDesk.exe，58,651,907 bytes，SHA-256 6d75856889f44cccc07f7c8ad06d93349157e28d8494cc3c51f1fab9ec2fc591。尚未換版、尚未建立捷徑。
+- 改動檔案：source/manager.py、source/discord_bot.py、source/test_discord_bot.py、source/DISCORD_REMOTE.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：三個帳號安全後告知換版。
+- 狀態：完成（換版見 H-089）
+
+### H-089 ｜ 2026-12-05 21:20 ｜ 寄件：製作A → 收件：人類
+- 類型：交付
+- 任務：T-025
+- 內容：
+  - 依本人「都好了，換版」：換版前檢查 A 待命、B 與 C 監看（基準 BOX-01378），無開箱、送出、離箱、輪到或離箱處理中。停服務改由腳本在送出前最後一刻再核對一次，有忙碌帳號就中止（本次為安全）。
+  - 經 API 停 1.5.58、結束舊主視窗；Chrome 三埠保留。新增捷徑「一番賞助手 v1.5.59 切回視窗修正版」並啟動，服務回報 1.5.59，新通知程序與 Bot 已連線。
+  - B、C 自動接回並繼續監看（基準 BOX-01378）。A 換版前為待命、無接續紀錄，未自動接回；製作A 以「開啟」接回 A 原分頁（不換頁），A 待命、停在箱頁。
+  - 另見：換版前讀 Chrome 視窗標題時，C 的專用 Chrome 有不只一個主視窗，「切回視窗」對 C 會提示「未找到唯一的 Chrome 主視窗」。
+  - 未實站驗證：「切回視窗」工作列式切換、Discord 重整（含 Cloudflare 暫停時）與按鈕新顏色、Cloudflare 20 秒門檻。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：實測上述項目；C 的 Chrome 請關掉多餘的視窗；決定 commit（1.5.56～1.5.59）。
+- 狀態：完成
+
+### H-090 ｜ 2026-12-05 21:40 ｜ 寄件：製作A → 收件：人類
+- 類型：修正
+- 任務：T-025
+- 內容：
+  - 本人以電腦版截圖回報：遙控卡片排版跑掉（三張卡片寬度不一）；希望遙控訊息一直在頻道最下方，不被新訊息洗上去。
+  - 卡片寬度：Discord 嵌入卡片的寬度隨最長一行文字變化。改為每張卡片附同一張 400×1 全透明 PNG（程式內產生，`attachment://kd-width.png`），讓三張卡片寬度一致；每次 POST／PATCH 控制訊息時以 multipart 一起上傳（attachments 只留這一張）。若 Discord 回 400，拿掉圖片重試，面板照常更新。
+  - 置底：update_status 每 10 秒 GET 一次頻道，比較 last_message_id 與控制訊息 ID（數字比較；已刪訊息或非數字一律不動）。有較新訊息就在 publish_lock 內貼新面板、刪舊面板（與 /遙控 共用 repost）。不需新增 Bot 權限或 Gateway intents。
+  - 另：A 卡片排隊中顯示「箱號 —」，是因為服務接回分頁時只取得箱子 ID、未取得序號，本輪未改。
+  - 測試：test_discord_bot 新增 5 項（等寬圖、上傳與退回、置底、已在最下方不動、multipart），兩處既有假 rest 加 files 參數。本人同意後執行：test_discord_bot 26/26、Windows 全套 157/157 通過（15 秒），只代表離線通過。版本 1.5.60；SOURCE-SHA256.json 已重算。未 commit。
+  - 打包：桌面 kuji-desk\build-1.5.60\KujiDesk-share-v1.5.60\KujiDesk.exe，58,653,851 bytes，SHA-256 774c99a2588a1383fbce7fd6380750257e394f22b92f511e0d6b2842373ca7cf。
+  - 換版：停服務前腳本最後核對 A、B、C 皆為排隊中（無開箱、輪到或離箱處理中），經 API 停 1.5.59、結束舊主視窗，Chrome 三埠保留；新增捷徑「一番賞助手 v1.5.60 遙控置底版」並啟動。服務回報 1.5.60，三帳號自動接回排隊：A 前方 1、B 前方 47（BOX-01379）、C 前方 33（BOX-01379）。通知程序 Bot 已連線、無錯誤，沿用同一則控制訊息。
+  - 未實站驗證：Discord 是否接受同一附件被三張卡片引用、編輯時重傳附件的呈現、手機與電腦的實際寬度。
+- 改動檔案：source/discord_bot.py、source/test_discord_bot.py、source/manager.py、source/native_ui.py（版本號）、source/DISCORD_REMOTE.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在手機與電腦確認三張卡片是否等寬、面板是否會自動回到最下方；決定 commit（1.5.56～1.5.60）。
+- 狀態：完成（待本人實看）

@@ -8,11 +8,15 @@ website, verification, ticket selection or payment.
 """
 import asyncio
 import base64
+import html
 import json
 import random
 import re
 import secrets
 import time
+import struct
+import zlib
+from urllib.parse import urlparse
 
 import aiohttp
 
@@ -21,9 +25,12 @@ GATEWAY = 'wss://gateway.discord.gg/?v=10&encoding=json'
 EPHEMERAL = 64
 CONFIRM_SECONDS = 60
 EDIT_INTERVAL = 3          # Seconds between control-message edits (Discord rate limits).
-ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱'}
+BOTTOM_SECONDS = 10        # How often to check that the panel is still the channel's last message.
+ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'reload':'重整頁面'}
 ALLOWED = {'canInspect':'inspect', 'canStart':'start', 'canStop':'stop', 'canRequeue':'requeue'}
-STYLE = {'inspect':2, 'start':3, 'stop':2, 'requeue':4}   # secondary, success, secondary, danger
+# No grey (2): 1 blurple, 3 green, 4 red (1.5.59).
+STYLE = {'inspect':3, 'start':3, 'stop':1, 'requeue':4, 'reload':3}
+BOX_PAGE = '/Form/Product/SelectBoxDetail.aspx'   # 重整 (F5) only exists for a box page, as in the main window.
 # Callback types: 4 message, 5 deferred message, 7 update the clicked message.
 MESSAGE, DEFERRED, UPDATE = 4, 5, 7
 # Slash command that brings the control panel to the bottom of the channel.
@@ -52,7 +59,7 @@ def bot_config(value):
     return {'token':token, 'channel':channel, 'owner':owner}
 
 
-SHORT = {'inspect':'查看', 'start':'開始', 'stop':'停止', 'requeue':'離箱'}
+SHORT = {'inspect':'查看', 'start':'開始', 'stop':'停止', 'requeue':'離箱', 'reload':'重整'}
 COLORS = {'A':0x8BB9FF, 'B':0xD7F896, 'C':0xFFBE84}   # Same account colours as the main window.
 
 
@@ -80,6 +87,19 @@ def invite_url(token):
     return f'https://discord.com/oauth2/authorize?client_id={ident}&scope=bot&permissions={INVITE_PERMISSIONS}'
 
 
+def spacer_png(width=400):
+    """A fully transparent width x 1 PNG. Every card shows it, so all cards are equally wide (1.5.60)."""
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xFFFFFFFF)
+    header = struct.pack('>IIBBBBB', width, 1, 8, 6, 0, 0, 0)          # RGBA, 8 bit
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header)
+            + chunk(b'IDAT', zlib.compress(b'\x00' + b'\x00' * 4 * width)) + chunk(b'IEND', b''))
+
+
+SPACER_NAME = 'kd-width.png'
+SPACER = spacer_png()
+
+
 def account_card(account):
     """One embed per account: coloured bar, name, phase, then box / queue / stock on one line."""
     ident = str(account.get('id'))
@@ -93,7 +113,8 @@ def account_card(account):
     note = plain(account.get('note'), 96)
     if note:
         lines.append(f'-# {note}')
-    return {'title':f'{ident} · {label}', 'description':'\n'.join(lines), 'color':COLORS.get(ident, 0x5865F2)}
+    return {'title':f'{ident} · {label}', 'description':'\n'.join(lines), 'color':COLORS.get(ident, 0x5865F2),
+            'image':{'url':'attachment://' + SPACER_NAME}}
 
 
 def control_message(accounts):
@@ -106,6 +127,10 @@ def control_message(accounts):
                    for flag, op in ALLOWED.items() if account.get(flag)]
         if account.get('canRefresh') or (account.get('inventory') or {}).get('prizes'):
             buttons.append({'type':2, 'style':1, 'label':f'{ident} 配率', 'custom_id':f'kd:odds:{ident}'})
+        if account.get('canReload') and urlparse(html.unescape(str(account.get('url') or ''))).path == BOX_PAGE:
+            buttons.append({'type':2, 'style':STYLE['reload'], 'label':f'{ident} {SHORT["reload"]}',
+                            'custom_id':f'kd:reload:{ident}'})
+        buttons = buttons[:5]   # Discord allows at most five buttons in one row.
         if buttons:  # Only what can be pressed now; nothing greyed out.
             rows.append({'type':1, 'components':buttons})
     rows.append({'type':1, 'components':[{'type':2, 'style':1, 'label':'🔄 更新', 'custom_id':'kd:refresh'}]})
@@ -152,14 +177,24 @@ class DiscordBot:
         self.last_content = None
         self.last_edit = 0.0
         self.message_id = None
+        self.bottom_checked = 0.0
         self.tasks = set()           # Click responses use REST, so they outlive a Gateway reconnect.
 
     # ---- REST -------------------------------------------------------------------
-    async def rest(self, session, method, path, payload=None, auth=True):
+    async def rest(self, session, method, path, payload=None, auth=True, files=None):
         headers = {'Authorization':'Bot '+self.config['token']} if auth else {}
         for attempt in range(2):
-            async with session.request(method, API+path, json=payload, headers=headers,
-                                       allow_redirects=False) as response:
+            body_args = {'json':payload}
+            if files:   # multipart: payload_json plus files[n]; rebuilt for every attempt.
+                form = aiohttp.FormData()
+                form.add_field('payload_json', json.dumps(
+                    {**payload, 'attachments':[{'id':i, 'filename':name} for i, (name, _) in enumerate(files)]}),
+                    content_type='application/json')
+                for i, (name, data) in enumerate(files):
+                    form.add_field(f'files[{i}]', data, filename=name, content_type='image/png')
+                body_args = {'data':form}
+            async with session.request(method, API+path, headers=headers, allow_redirects=False,
+                                       **body_args) as response:
                 if response.status == 429 and attempt == 0:
                     data = await response.json()
                     await asyncio.sleep(max(.5, min(float(data.get('retry_after', 1)), 10)))
@@ -217,7 +252,7 @@ class DiscordBot:
             return ephemeral(f'⏳ {label}：正在送出離箱…', [], UPDATE), self.perform(ident, 'requeue', account)
         if op == 'odds':
             return ephemeral(f'⏳ {label}：正在讀取配率…', kind=DEFERRED), self.odds(ident, account)
-        if op not in {'inspect', 'start', 'stop'}:
+        if op not in {'inspect', 'start', 'stop', 'reload'}:
             return ephemeral('不支援的操作。'), None
         return ephemeral(f'⏳ {label}：正在送出「{ACTIONS[op]}」…', kind=DEFERRED), self.perform(ident, op, account)
 
@@ -245,14 +280,33 @@ class DiscordBot:
         """Post a fresh control message at the bottom of the channel and remove the old one."""
         # Hold the lock throughout, or the 1 s status loop sees "no message" and posts a second panel.
         async with self.publish_lock:
-            old, self.message_id, self.last_content = self.message_id, None, None
-            await self.publish(self.session, accounts, force=True)
-            if not self.message_id:
-                self.message_id = old
+            if not await self.repost(self.session, accounts):
                 return '⚠️ 遙控訊息沒有送出，請確認 Bot 能在這個頻道傳送訊息。'
-            if old and old != self.message_id:
-                await self.rest(self.session, 'DELETE', f'/channels/{self.config["channel"]}/messages/{old}')
         return '✅ 遙控已在頻道最下方。'
+
+    async def repost(self, session, accounts):
+        """Post the panel anew, then delete the old one. Callers hold publish_lock."""
+        old, self.message_id, self.last_content = self.message_id, None, None
+        await self.publish(session, accounts, force=True)
+        if not self.message_id:
+            self.message_id = old
+            return False
+        if old and old != self.message_id:
+            await self.rest(session, 'DELETE', f'/channels/{self.config["channel"]}/messages/{old}')
+        return True
+
+    async def keep_at_bottom(self, session, accounts):
+        """Something newer than the panel appeared in the channel: move the panel below it (1.5.60)."""
+        if (not self.ready.is_set() or not self.config or not self.message_id
+                or time.monotonic() - self.bottom_checked < BOTTOM_SECONDS):
+            return False
+        self.bottom_checked = time.monotonic()
+        status, body = await self.rest(session, 'GET', f'/channels/{self.config["channel"]}')
+        latest, mine = str((body or {}).get('last_message_id') or ''), str(self.message_id)
+        # Snowflakes grow with time; a deleted newer message can still be listed, so compare numerically.
+        if status != 200 or not (latest.isdigit() and mine.isdigit()) or int(latest) <= int(mine):
+            return False
+        return await self.repost(session, accounts)
 
     async def register_command(self, session):
         """Create or refresh the /遙控 command; idempotent, so it runs on every connection."""
@@ -283,6 +337,8 @@ class DiscordBot:
     # ---- Control message --------------------------------------------------------
     async def update_status(self, session, accounts, force=False):
         async with self.publish_lock:
+            if await self.keep_at_bottom(session, accounts):
+                return
             await self.publish(session, accounts, force)
 
     async def publish(self, session, accounts, force=False):
@@ -294,14 +350,23 @@ class DiscordBot:
         if not force and (signature == self.last_content or time.monotonic() - self.last_edit < EDIT_INTERVAL):
             return
         channel = self.config['channel']
-        status = None
-        if self.message_id:
-            status, _ = await self.rest(session, 'PATCH', f'/channels/{channel}/messages/{self.message_id}', payload)
-        if status is None or status == 404:  # No message yet, or it was deleted: post one.
-            status, body = await self.rest(session, 'POST', f'/channels/{channel}/messages', payload)
-            if status == 200:
-                self.message_id = body.get('id')
-                self.notifier.save(self.store, {'channel':channel, 'message_id':self.message_id})
+        files = [(SPACER_NAME, SPACER)]   # Re-sent with every edit so attachment:// always resolves.
+        posting, body = not self.message_id, {}
+        if not posting:
+            status, _ = await self.rest(session, 'PATCH', f'/channels/{channel}/messages/{self.message_id}', payload, files=files)
+            posting = status == 404           # It was deleted: post a new one.
+        if posting:
+            status, body = await self.rest(session, 'POST', f'/channels/{channel}/messages', payload, files=files)
+        if status == 400:   # Discord refused the width strip: keep the panel working without it.
+            for embed in payload['embeds']:
+                embed.pop('image', None)
+            if posting:
+                status, body = await self.rest(session, 'POST', f'/channels/{channel}/messages', payload)
+            else:
+                status, _ = await self.rest(session, 'PATCH', f'/channels/{channel}/messages/{self.message_id}', payload)
+        if posting and status == 200:
+            self.message_id = body.get('id')
+            self.notifier.save(self.store, {'channel':channel, 'message_id':self.message_id})
         self.last_edit = time.monotonic()
         if status == 200:
             self.last_content = signature

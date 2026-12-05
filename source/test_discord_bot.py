@@ -213,7 +213,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.bot.session = object()
         self.bot.message_id = 'old'
         calls = []
-        async def rest(session, method, path, payload=None, auth=True):
+        async def rest(session, method, path, payload=None, auth=True, files=None):
             calls.append(method)
             await asyncio.sleep(0.01)   # Discord round trip; lets the other task run.
             return (200, {'id':'new%d' % len(calls)}) if method == 'POST' else (200, {})
@@ -230,7 +230,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.bot.session = object()
         self.bot.message_id = 'old'
         calls = []
-        async def rest(session, method, path, payload=None, auth=True):
+        async def rest(session, method, path, payload=None, auth=True, files=None):
             calls.append((method, path))
             return (200, {'id':'new'}) if method == 'POST' else (204, {})
         self.bot.rest = rest
@@ -327,6 +327,157 @@ class ManagerWhitelistTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status, 200)
             a.inspect_current.assert_awaited_once()
             self.assertEqual([e['message'] for e in a.events if 'Discord' in e['message']], ['收到 Discord 遙控：重新查看'])
+
+
+class ReloadButtonTests(unittest.IsolatedAsyncioTestCase):
+    """1.5.58: 重整 = the main window's F5 page reload, only for a box page."""
+    BOX = 'https://on-line.1kuji.com/Form/Product/SelectBoxDetail.aspx?pid=p&amp;lbdid=94C35B3D5257C400'
+
+    async def test_reload_button_only_on_box_page_and_reaches_local_reload(self):
+        on_box = dict(ACCOUNT, canRefresh=True, canReload=True, url=self.BOX)
+        ids = [b['custom_id'] for b in control_message([on_box])['components'][0]['components']]
+        self.assertIn('kd:reload:A', ids)
+        for other in (dict(on_box, url=self.BOX.replace('SelectBoxDetail', 'SelectBox')), dict(on_box, canReload=False)):
+            ids = [b['custom_id'] for row in control_message([other])['components'] for b in row['components']]
+            self.assertNotIn('kd:reload:A', ids)
+        busy = dict(on_box, canStart=True, canStop=True)   # Never more than Discord's five per row.
+        paused = dict(on_box, canRefresh=False)              # Cloudflare hides 配率 but keeps 重整.
+        self.assertIn('kd:reload:A', [b['custom_id'] for b in control_message([paused])['components'][0]['components']])
+        styles = {b['style'] for row in control_message([busy, dict(busy, id='B')])['components'] for b in row['components']}
+        self.assertNotIn(2, styles)                           # No grey buttons.
+        self.assertLessEqual(len(control_message([busy])['components'][0]['components']), 5)
+        with tempfile.TemporaryDirectory() as folder:
+            notifier = FakeNotifier(folder)
+            bot = DiscordBot(notifier)
+            bot.config = bot_config(SETTINGS)
+            callback, follow = await bot.handle(click('kd:reload:A'), [on_box])
+            self.assertEqual(callback['type'], discord_bot.DEFERRED)
+            text = await follow
+            notifier.local_api.assert_awaited_once_with('action', {'id':'A', 'action':'reload', 'source':'discord'})
+            self.assertIn('重整頁面', text)
+
+    async def test_manager_accepts_discord_reload_as_f5_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            m = Manager(Path(folder))
+            a = m.accounts['A']
+            a.refresh_inventory = AsyncMock()
+            a.query_inventory_api = AsyncMock()
+            a.reload_allowed = Mock(return_value=False)
+            headers = {'Host':'127.0.0.1:18766', 'Authorization':'Bearer '+m.token}
+            async with TestClient(TestServer(create_app(m)), headers=headers) as client:
+                response = await client.post('/api/action', json={'id':'A', 'action':'reload', 'source':'discord'})
+                self.assertEqual(response.status, 400)           # Turn page or mid-operation: refused.
+                a.refresh_inventory.assert_not_awaited()
+                a.reload_allowed.return_value = True
+                response = await client.post('/api/action', json={'id':'A', 'action':'reload', 'source':'discord'})
+                self.assertEqual(response.status, 200)
+                a.refresh_inventory.side_effect = manager.CloudflarePaused('仍需驗證')
+                response = await client.post('/api/action', json={'id':'A', 'action':'reload', 'source':'discord'})
+                self.assertEqual(response.status, 200)           # Reloaded; the Cloudflare watch carries on.
+            self.assertEqual(a.refresh_inventory.await_count, 2)
+            self.assertIn('已重整頁面，Cloudflare 驗證仍在；通過後會自動接續', [e['message'] for e in a.events])
+            a.query_inventory_api.assert_not_awaited()
+            self.assertIn('收到 Discord 遙控：重整頁面', [e['message'] for e in a.events])
+
+    def test_reload_allowed_only_where_the_site_permits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            a = Manager(Path(folder)).accounts['A']
+            box = self.BOX.replace('&amp;', '&')
+            a.page = Mock(url=box, is_closed=Mock(return_value=False))
+            for phase, expected in (('waiting', True), ('idle', True), ('ready', False), ('opening', False),
+                                    ('leaving', False), ('submitting', False)):
+                a.phase = phase
+                self.assertEqual(a.reload_allowed(), expected, phase)
+            a.phase, a.cloudflare_paused = 'uncertain', True
+            a.cloudflare_task = Mock(done=Mock(return_value=False))   # Paused from watching/queueing.
+            self.assertTrue(a.reload_allowed())
+            a.cloudflare_task = None                                     # Paused on a turn page: no watch.
+            self.assertFalse(a.reload_allowed())
+            a.cloudflare_paused, a.phase = False, 'waiting'
+            a.page.url = box.replace('SelectBoxDetail', 'SelectBox')
+            self.assertFalse(a.reload_allowed())
+
+
+class PanelLayoutTests(unittest.IsolatedAsyncioTestCase):
+    """1.5.60: equal-width cards and a panel that stays the channel's last message."""
+    async def asyncSetUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.notifier = FakeNotifier(self.folder.name)
+        self.bot = DiscordBot(self.notifier)
+        self.bot.config = bot_config(SETTINGS)
+        self.bot.ready.set()
+        self.calls = []
+
+    async def asyncTearDown(self):
+        self.folder.cleanup()
+
+    def fake(self, replies):
+        async def rest(session, method, path, payload=None, auth=True, files=None):
+            self.calls.append((method, path, bool(files), [e.get('image') for e in (payload or {}).get('embeds', [])]))
+            return replies.get(method, (200, {}))
+        self.bot.rest = rest
+
+    def test_every_card_carries_the_same_width_strip(self):
+        message = control_message([dict(ACCOUNT, id=i) for i in 'ABC'])
+        self.assertEqual({e['image']['url'] for e in message['embeds']}, {'attachment://kd-width.png'})
+        png = discord_bot.SPACER
+        self.assertTrue(png.startswith(b'\x89PNG'))
+        self.assertEqual(int.from_bytes(png[16:20], 'big'), 400)   # 400 px wide
+        self.assertEqual(int.from_bytes(png[20:24], 'big'), 1)     # 1 px tall
+
+    async def test_post_and_edit_upload_the_strip_and_fall_back_without_it(self):
+        self.fake({'POST':(200, {'id':'111'})})
+        await self.bot.update_status(None, [ACCOUNT], force=True)
+        self.assertEqual(self.calls[0][:3], ('POST', f'/channels/{CHANNEL}/messages', True))
+        self.assertEqual(self.bot.message_id, '111')
+        self.calls.clear()
+        self.fake({'PATCH':(400, {})})
+        await self.bot.publish(None, [dict(ACCOUNT, queueAhead=1)], force=True)
+        self.assertEqual([c[:3] for c in self.calls], [('PATCH', f'/channels/{CHANNEL}/messages/111', True),
+                                                       ('PATCH', f'/channels/{CHANNEL}/messages/111', False)])
+        self.assertEqual(self.calls[1][3], [None])   # Retried without the strip.
+
+    async def test_newer_message_moves_panel_to_bottom(self):
+        self.bot.message_id = '1000'
+        self.fake({'GET':(200, {'last_message_id':'1001'}), 'POST':(200, {'id':'1002'}), 'DELETE':(204, {})})
+        await self.bot.update_status(None, [ACCOUNT])
+        self.assertEqual([c[0] for c in self.calls], ['GET', 'POST', 'DELETE'])
+        self.assertEqual(self.calls[2][1], f'/channels/{CHANNEL}/messages/1000')
+        self.assertEqual(self.bot.message_id, '1002')
+        self.calls.clear()
+        await self.bot.update_status(None, [ACCOUNT])   # Within 10 s: no second check.
+        self.assertNotIn('GET', [c[0] for c in self.calls])
+
+    async def test_panel_already_last_or_unknown_ids_stay_put(self):
+        for latest in ('1000', '999', None, 'abc'):
+            with self.subTest(latest=latest):
+                self.calls.clear()
+                self.bot.message_id, self.bot.bottom_checked = '1000', 0.0
+                self.fake({'GET':(200, {'last_message_id':latest})})
+                await self.bot.update_status(None, [ACCOUNT], force=True)
+                self.assertNotIn('POST', [c[0] for c in self.calls])
+                self.assertNotIn('DELETE', [c[0] for c in self.calls])
+                self.assertEqual(self.bot.message_id, '1000')
+
+    async def test_rest_sends_multipart_with_payload_json(self):
+        seen = {}
+        class Response:
+            status, content_type = 200, 'application/json'
+            async def json(self):
+                return {'id':'1'}
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                pass
+        class Session:
+            def request(self, method, url, **kwargs):
+                seen.update(kwargs)
+                return Response()
+        await self.bot.rest(Session(), 'POST', '/x', {'content':'c'}, files=[('kd-width.png', b'png')])
+        self.assertIsInstance(seen['data'], aiohttp.FormData)
+        self.assertNotIn('json', seen)
+        await self.bot.rest(Session(), 'GET', '/x')
+        self.assertIsNone(seen['json'])
 
 
 if __name__ == '__main__':

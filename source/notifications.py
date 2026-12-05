@@ -18,6 +18,8 @@ import aiohttp
 # shortcut: 必須與 manager.py 設定的 note 完全一致，否則下方的相等比對會失效；
 # 兩邊要一起改，未來應抽成共用常數。
 CLOUDFLARE_NOTICE = 'Cloudflare 要求真人驗證，自動監看已暫停。'
+# Many challenges clear by themselves within ~10-22 s; only one still there after this is worth a Discord notice (1.5.57).
+CLOUDFLARE_NOTIFY_SECONDS = 20
 
 
 def cloudflare_event_key(account):
@@ -141,6 +143,7 @@ class Notifier:
         self.status = {'enabled':False, 'connected':False}
         self.stop = False
         self.uncertain_since = {}
+        self.cloudflare_since = {}
         self.accounts = []
         self.bot = None
 
@@ -215,7 +218,15 @@ class Notifier:
 
             candidates = []
             cloudflare = cloudflare_event_key(account)
-            if cloudflare and config.get('cloudflare_enabled', True):
+            if cloudflare:
+                seen = self.cloudflare_since.get(ident)
+                if seen is None or seen[0] != cloudflare:
+                    self.cloudflare_since[ident] = seen = (cloudflare, time.monotonic())
+                lasting = time.monotonic() - seen[1] >= CLOUDFLARE_NOTIFY_SECONDS
+            else:
+                self.cloudflare_since.pop(ident, None)
+                lasting = False
+            if cloudflare and lasting and config.get('cloudflare_enabled', True):
                 if cloudflare not in self.ledger:
                     candidates.append(('cloudflare', cloudflare))
             if entry_passed_event:

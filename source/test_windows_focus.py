@@ -3,8 +3,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from windows_focus import (find_account_window, activate_account_window, window_below,
-    should_minimize, minimize_account_window)
+from windows_focus import find_account_window, activate_account_window, should_minimize, minimize_account_window
 
 
 class WindowsFocusTests(unittest.TestCase):
@@ -69,37 +68,13 @@ class WindowsFocusTests(unittest.TestCase):
 
 
 class ToggleTests(unittest.TestCase):
-    def zorder(self, order, owners, iconic=(), owned=(), exstyle=None, cloaked=()):
-        api = Mock()
-        api.GetWindow.side_effect = lambda hwnd, cmd: (owned and hwnd in owned and 7) if cmd == 4 else (
-            order[order.index(hwnd)+1] if order.index(hwnd)+1 < len(order) else None)
-        api.GetWindowThreadProcessId.side_effect = lambda hwnd, ptr:setattr(ptr._obj, 'value', owners[hwnd])
-        api.IsWindowVisible.return_value = True
-        api.IsIconic.side_effect = lambda hwnd: hwnd in iconic
-        api.GetWindowTextLengthW.return_value = 5
-        api.GetWindowLongW.side_effect = lambda hwnd, index: (exstyle or {}).get(hwnd, 0)
-        return api, (lambda hwnd: hwnd in cloaked)
-
-    def test_window_below_skips_own_owned_tool_and_cloaked_windows(self):
-        order = [1, 2, 3, 4, 5, 6, 101]
-        owners = {1:7, 2:7, 3:50, 4:51, 5:52, 6:53, 101:42}
-        api, cloaked = self.zorder(order, owners, iconic=(5,), owned=(3,), exstyle={4:0x80}, cloaked=(6,))
-        self.assertEqual(window_below(api, 1, cloaked), 101)
-        api, cloaked = self.zorder([1, 2], {1:7, 2:7})
-        self.assertIsNone(window_below(api, 1, cloaked))
-
-    def test_toggle_minimizes_only_when_click_raised_helper_over_this_chrome(self):
+    def test_should_minimize_like_the_taskbar(self):
         window = {'hwnd':101, 'pid':42}
         api = Mock(IsIconic=Mock(return_value=False))
-        with patch('windows_focus.user32', return_value=api), patch('windows_focus.window_below', return_value=101):
-            self.assertTrue(should_minimize(window, 1, True))
-            self.assertFalse(should_minimize(window, 1, False))
-            self.assertFalse(should_minimize(window, 0, True))
-        with patch('windows_focus.user32', return_value=api), patch('windows_focus.window_below', return_value=202):
-            self.assertFalse(should_minimize(window, 1, True))
+        self.assertTrue(should_minimize(window, True, api))     # It was the active window: minimize.
+        self.assertFalse(should_minimize(window, False, api))   # Behind or beside the helper: bring forward.
         api.IsIconic.return_value = True
-        with patch('windows_focus.user32', return_value=api), patch('windows_focus.window_below', return_value=101):
-            self.assertFalse(should_minimize(window, 1, True))
+        self.assertFalse(should_minimize(window, True, api))    # Already minimized: bring forward.
 
     def test_minimize_checks_owner(self):
         api = WindowsFocusTests.api(None)
@@ -110,6 +85,51 @@ class ToggleTests(unittest.TestCase):
         with patch('windows_focus.user32', return_value=api), self.assertRaises(ValueError):
             minimize_account_window({'hwnd':101, 'pid':42})
         api.ShowWindow.assert_not_called()
+
+
+class FocusButtonTests(unittest.TestCase):
+    """1.5.58: one click always does the visible thing (show a hidden Chrome, minimize a seen one)."""
+    def ui(self, previous, seen_ago, activated_ago=10.0):
+        import queue, time
+        from types import SimpleNamespace
+        now = time.monotonic()
+        return SimpleNamespace(runtime=Path('test-runtime'), client=Mock(), busy=set(), closed=False,
+                               accounts={'A':{'opened':True}},
+                               notice=Mock(), results=queue.Queue(), root=Mock(), drain=Mock(),
+                               last_foreground=(previous, now-seen_ago), activated_at=now-activated_ago)
+
+    def click(self, ui):
+        from concurrent.futures import Future
+        import native_ui
+        seen = {}
+        def submit(key, function):
+            future = Future()
+            future.set_result(function())
+            ui.results.put((key, future))
+        def decide(window, was_in_front):
+            seen['front'] = was_in_front
+            return was_in_front
+        ui.submit = submit
+        with patch('native_ui.os.name', 'nt'), patch('native_ui.find_account_window', return_value={'hwnd':101, 'pid':42}), \
+                patch('native_ui.should_minimize', side_effect=decide), \
+                patch('native_ui.activate_account_window') as show, patch('native_ui.minimize_account_window') as hide:
+            native_ui.NativeUI.act(ui, 'A', 'open')   # The card button: 「切回視窗」 once opened.
+            native_ui.NativeUI.drain(ui)
+        return seen['front'], ('show' if show.called else 'hide' if hide.called else None)
+
+    def test_person_was_in_chrome_just_before_the_click(self):
+        self.assertEqual(self.click(self.ui(101, 0.3)), (True, 'hide'))
+        self.assertEqual(self.click(self.ui(101, 5.0, activated_ago=0.2)), (True, 'hide'))   # Click raised helper.
+
+    def test_opened_card_button_never_asks_the_service_to_open(self):
+        ui = self.ui(101, 0.3)
+        self.click(ui)
+        for call in ui.client.call.call_args_list:
+            self.assertNotEqual((call.args[1] if len(call.args) > 1 else {}).get('action'), 'open')
+
+    def test_other_window_or_long_ago_is_not_in_front(self):
+        self.assertEqual(self.click(self.ui(202, 0.3)), (False, 'show'))
+        self.assertEqual(self.click(self.ui(101, 5.0)), (False, 'show'))   # Person has been in the helper since.
 
 
 if __name__ == '__main__':

@@ -126,3 +126,33 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
                 await Notifier(folder).process([ACCOUNT],config,None)
                 await Notifier(folder).process([ACCOUNT],config,None)
                 self.assertEqual(send.await_count,1)
+
+
+class CloudflareDelayTests(unittest.IsolatedAsyncioTestCase):
+    """1.5.57: challenges that clear by themselves within 20 s send no Discord notice."""
+    async def test_only_a_challenge_lasting_20_seconds_is_notified(self):
+        from notifications import CLOUDFLARE_NOTICE, CLOUDFLARE_NOTIFY_SECONDS
+        self.assertEqual(CLOUDFLARE_NOTIFY_SECONDS, 20)
+        paused = {**ACCOUNT, 'phase':'watching', 'note':CLOUDFLARE_NOTICE,
+                  'events':[{'at':111, 'message':CLOUDFLARE_NOTICE}]}
+        cleared = {**paused, 'note':'基準 BOX-01349，等待新開滿箱。'}
+        config = {'webhook_url':WEBHOOK}
+        clock = [1000.0]
+        with tempfile.TemporaryDirectory() as folder,                 patch('notifications.send_webhook', new=AsyncMock(return_value={'ok':True})) as send,                 patch('notifications.asyncio.sleep', new=AsyncMock()),                 patch('notifications.time.monotonic', side_effect=lambda: clock[0]):
+            worker = Notifier(folder)
+            await worker.process([paused], config, None)
+            clock[0] += 19
+            await worker.process([paused], config, None)
+            send.assert_not_awaited()                       # Still within 20 s.
+            await worker.process([cleared], config, None)   # Passed by itself: never notified.
+            clock[0] += 30
+            await worker.process([cleared], config, None)
+            send.assert_not_awaited()
+            again = {**paused, 'events':[{'at':222, 'message':CLOUDFLARE_NOTICE}]}
+            await worker.process([again], config, None)
+            clock[0] += 20
+            await worker.process([again], config, None)
+            self.assertEqual(send.await_count, 1)           # Lasted 20 s: one notice.
+            clock[0] += 60
+            await worker.process([again], config, None)
+            self.assertEqual(send.await_count, 1)           # Same challenge, never twice.
