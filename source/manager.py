@@ -51,7 +51,9 @@ from plain_chrome import connect_account_chrome
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.51'
+VERSION = '1.5.52'
+DISCORD_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱'}
+NOTIFIER_KEEPALIVE_SECONDS = 30
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -1782,6 +1784,11 @@ def create_app(manager):
         if ident not in manager.accounts:
             raise ValueError('帳號無效。')
         a = manager.accounts[ident]
+        if data.get('source') == 'discord':
+            # T-025: the phone remote may only press these four main-window buttons.
+            if command not in DISCORD_ACTIONS:
+                raise ValueError('Discord 遙控不支援此操作。')
+            a.event(f'收到 Discord 遙控：{DISCORD_ACTIONS[command]}')
         # Focusing must not wait behind queue submission or recovery locks.
         if command == 'focus':
             await asyncio.wait_for(a.focus_window(), timeout=8)
@@ -1915,6 +1922,16 @@ def main():
         print('Kuji Manager: http://127.0.0.1:18766/', flush=True)
         if not args.no_browser:
             asyncio.get_running_loop().call_later(1, webbrowser.open, url)
+        app['notifier_keepalive'] = asyncio.create_task(keep_notifier())
+    async def keep_notifier():
+        # Restart the Discord notifier/bot if it exited (e.g. an old build quit on version change).
+        while not manager.shutting_down:
+            await asyncio.sleep(NOTIFIER_KEEPALIVE_SECONDS)
+            if not manager.login_only and not manager.shutting_down:
+                try:
+                    spawn_notifier(manager.runtime)
+                except OSError:
+                    pass
     app = create_app(manager)
     app.on_startup.append(open_panel)
     async def serve():

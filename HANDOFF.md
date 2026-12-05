@@ -37,6 +37,8 @@
 
 | T-011 | 併入 Codex 的 v1.5.35～37，確立 GitHub 為唯一來源 | 製作A | 待審 | T-010 | H-019 |
 | T-012 | 設計B 角色放寬為可受指派開發 | 製作A | 完成 | — | H-019 |
+| T-025 | Discord Bot 手機遙控（重新查看／開始／停止／離箱） | 製作A | 進行中 | — | H-068 |
+| T-026 | Discord 遙控訊息與設定對話框的介面規格 | 設計B | 待審 | T-025 | H-071 |
 
 狀態：`待辦` / `進行中` / `待審` / `完成` / `阻塞`
 
@@ -1189,4 +1191,62 @@
 - 改動檔案：source/test_manager.py、SOURCE-SHA256.json、HANDOFF.md
 - 需要對方做什麼：
   - 人類：決定是否 commit 並推到 feature/T-021（PR #6）；審查 PR #6。
+- 狀態：待審
+
+### H-068 ｜ 2026-12-05 14:30 ｜ 寄件：製作A → 收件：人類、設計B
+- 類型：指派
+- 任務：T-025（製作A）、T-026（設計B）
+- 內容：
+  - 本人要求可在手機操作助手，評估遠端桌面、家用 Wi-Fi 網頁面板、Tailscale、Discord Bot 四案後，本人決定「先試 Discord Bot，不行再改家用 Wi-Fi 面板」。
+  - 限制（已告知本人）：手機只能遙控助手；輪到後的網站操作、Cloudflare 驗證、抽籤付款仍在電腦的 Chrome 由本人處理。
+  - T-025（製作A）做法：通知程序（notifications.py）以 aiohttp 對 Discord Gateway 建立主動連線（不需公開網址、不新增套件），由 Bot 在指定頻道維護一則控制訊息，每帳號一列按鈕：重新查看、開始監看、停止、離箱（需再按一次確認）。按鈕只接受本人 Discord 使用者 ID 與指定頻道；動作經本機 API 執行，並在事件紀錄標記來自 Discord；manager.py 只接受這四種 Discord 來源操作。Host／Origin 檢查不變。Bot 權杖只存 Runtime 的 discord.json，不進 git、不打包。
+  - 「不行」的判準：Gateway 在本人網路常斷線或重連失敗，或按鈕到執行延遲太長，就改做家用 Wi-Fi 面板（方案 B）。
+  - T-026（設計B）：只寫 /design/T-026-discord-remote.md，不改 source/**，不寫正式文案（用 [TEXT: 說明] 佔位）。分支 design/T-026，開 PR 交製作A。內容見下方 prompt。製作A 實作先用暫定版面，收到規格後再對齊。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在 Discord Developer Portal 自行建立應用程式與 Bot、取得 Bot 權杖、邀請 Bot 進伺服器（只需傳送訊息權限），並準備控制頻道 ID 與自己的使用者 ID。
+  - 設計B：執行 T-026。
+- 狀態：進行中
+
+### H-069 ｜ 2026-12-05 16:00 ｜ 寄件：製作A → 收件：人類
+- 類型：狀態更新
+- 任務：T-025
+- 內容：
+  - 新增 source/discord_bot.py：通知程序內以 aiohttp 連 Discord Gateway v10（intents 0，主動連線、不需公開網址、不新增套件），維護一則控制訊息（每帳號一列四鈕＋「更新狀態」），按鈕啟用與否完全照主視窗的 canInspect／canStart／canStop／canRequeue。
+  - 權限：只接受 bot_owner_id 本人且在 bot_channel_id 頻道的點擊，其他人收到僅自己可見的拒絕。離箱先回確認訊息，60 秒內一次性確認碼；取消、過期、重複使用都不送出。
+  - 執行：經本機 API（127.0.0.1:18766、同一個 Bearer）送 action，附 source:'discord'；開始監看沿用帳號已存設定與主視窗相同的 detected_product_url 規則。
+  - manager.py：source 為 discord 時只接受 inspect／start／stop／requeue，其他一律 400；接受時記事件「收到 Discord 遙控：…」。新增每 30 秒呼叫 spawn_notifier（已在跑時因鎖而不重複）。版本 1.5.52。
+  - notifications.py：Webhook 處理不變；只開遙控時也輪詢 /api/state；發現服務版本與自身不同就自行結束（1.5.52 起才有；目前執行中的 1.5.43 舊通知程序沒有這段，換新服務時要停掉一次，否則它占著鎖、新的 Bot 不會啟動）。例外訊息一律不外露（避免帶出權杖）。
+  - native_ui.py：Discord 設定視窗加「手機遙控（Discord Bot）」區（權杖遮蔽、頻道 ID、使用者 ID、狀態列），儲存改為合併既有鍵值。UI 1.5.52。
+  - 新增 source/test_discord_bot.py（離線，假 Discord／假本機 API）。經本人同意後執行：新測試 13/13，Windows 全套 128/128 通過（約 4.7 秒）。輸出中的 RuntimeWarning 來自既有測試的替身，不是失敗。只代表離線通過。
+  - SOURCE-SHA256.json 已重算（48 檔）。所有改動檔維持 CRLF。
+  - 未驗證：實際 Discord 連線、手機按鈕延遲、Windows 上的 Gateway 斷線重連，都要本人建立 Bot 後實測。設計B 的 T-026 規格到後再對齊版面文字。
+- 改動檔案：source/discord_bot.py（新）、source/test_discord_bot.py（新）、source/notifications.py、source/manager.py、source/native_ui.py、SOURCE-SHA256.json、CHANGELOG.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定 commit／推送、打包 1.5.52；換新服務時同意由製作A 停掉舊 1.5.43 通知程序（只停通知程序，不碰 Chrome 與服務）。
+- 狀態：待審
+
+### H-070 ｜ 2026-12-05 14:37 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-026
+- 引用：H-068、H-069
+- 內容：
+  - 依本人指派開始 Discord 手機遙控介面規格。從 feature/T-021 建立 design/T-026，靜態核對製作A 的本機暫定版。
+- 改動檔案：
+  - HANDOFF.md（追加本紀錄及更新 T-026 看板列）
+- 狀態：進行中
+
+### H-071 ｜ 2026-12-05 14:42 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-026
+- 引用：H-068、H-069、H-070
+- 內容：
+  - 規格已提交至 design/T-026（e74b538），PR #7 的 base 是 feature/T-021。https://github.com/eason66225/kuji-desk-v1.5.13/pull/7
+  - 規格涵蓋控制訊息與時間、按鈕可用性、60 秒一次性離箱確認、各類失敗回覆、Discord 連線／背景服務異常、設定視窗及窄螢幕限制。正式文案均保留佔位。
+  - 只做規格及原始碼的靜態核對。未執行測試、打包、Discord 或 Tk 實機驗收。手機字體縮放與 Discord 重連顯示待實機確認。
+- 改動檔案：
+  - design/T-026-discord-remote.md（PR 唯一檔案）
+  - HANDOFF.md（本機追加 H-070、H-071 及更新 T-026 看板列）
+- 需要對方做什麼：
+  - 製作A：審查 PR #7，整合時確認暫定版可區分 Gateway 已連線與訊息可用，並處理舊快照及一次性確認。請由製作A 協調文案佔位填寫。
 - 狀態：待審

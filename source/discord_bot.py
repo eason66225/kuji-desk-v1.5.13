@@ -1,0 +1,315 @@
+"""Discord bot remote control (T-025).
+
+Runs inside the notifier process. It keeps one outbound Gateway connection (no public
+URL, no new dependency) and maintains a single control message in one channel. Buttons
+are accepted only from the owner's user ID in that channel and are turned into calls to
+the local API, exactly like pressing the button in the main window. It never touches the
+website, verification, ticket selection or payment.
+"""
+import asyncio
+import json
+import random
+import re
+import secrets
+import time
+
+import aiohttp
+
+API = 'https://discord.com/api/v10'
+GATEWAY = 'wss://gateway.discord.gg/?v=10&encoding=json'
+EPHEMERAL = 64
+CONFIRM_SECONDS = 60
+EDIT_INTERVAL = 3          # Seconds between control-message edits (Discord rate limits).
+ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱'}
+ALLOWED = {'canInspect':'inspect', 'canStart':'start', 'canStop':'stop', 'canRequeue':'requeue'}
+STYLE = {'inspect':2, 'start':3, 'stop':2, 'requeue':4}   # secondary, success, secondary, danger
+# Callback types: 4 message, 5 deferred message, 7 update the clicked message.
+MESSAGE, DEFERRED, UPDATE = 4, 5, 7
+
+
+class BotConfigError(ValueError):
+    pass
+
+
+def bot_config(value):
+    """Return the bot settings from discord.json, or None when the bot is off."""
+    if not value or not value.get('bot_enabled'):
+        return None
+    token = str(value.get('bot_token', '')).strip()
+    channel = str(value.get('bot_channel_id', '')).strip()
+    owner = str(value.get('bot_owner_id', '')).strip()
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{50,100}', token):
+        raise BotConfigError('Discord Bot 權杖格式無效。')
+    if not re.fullmatch(r'\d{15,21}', channel):
+        raise BotConfigError('控制頻道 ID 需為 15～21 位數字。')
+    if not re.fullmatch(r'\d{15,21}', owner):
+        raise BotConfigError('你的 Discord 使用者 ID 需為 15～21 位數字。')
+    return {'token':token, 'channel':channel, 'owner':owner}
+
+
+def account_line(account):
+    label = str(account.get('label') or account.get('id'))[:24]
+    parts = [f'**{label}**', str(account.get('phaseLabel') or account.get('phase') or '—')]
+    target = account.get('target') or {}
+    if target.get('seq') is not None:
+        parts.append(f'BOX-{int(target["seq"]):05d}')
+    if account.get('queueAhead') is not None:
+        parts.append(f'前方 {account["queueAhead"]} 人')
+    remaining = (account.get('inventory') or {}).get('remaining')
+    if remaining is not None:
+        parts.append(f'剩 {remaining} 枚')
+    line = '　'.join(parts)
+    note = str(account.get('note') or '').strip()
+    if note:
+        line += '\n　' + note[:140]
+    return line
+
+
+def control_message(accounts):
+    """The single control message: one status line and one button row per account."""
+    lines, rows = ['🎛️ **Kuji Desk 遙控**（只有你能操作；輪到後的網站操作仍需在電腦上由你處理）'], []
+    for account in accounts[:3]:
+        ident = account.get('id')
+        lines.append(account_line(account))
+        label = str(account.get('label') or ident)[:20]
+        buttons = []
+        for flag, op in ALLOWED.items():
+            buttons.append({'type':2, 'style':STYLE[op], 'label':f'{label}：{ACTIONS[op]}'[:80],
+                            'custom_id':f'kd:{op}:{ident}', 'disabled':not account.get(flag)})
+        rows.append({'type':1, 'components':buttons})
+    rows.append({'type':1, 'components':[{'type':2, 'style':2, 'label':'🔄 更新狀態', 'custom_id':'kd:refresh'}]})
+    lines.append(f'更新時間 <t:{int(time.time())}:T>')
+    return {'content':'\n'.join(lines)[:1900], 'components':rows, 'allowed_mentions':{'parse':[]}}
+
+
+def ephemeral(content, components=None, kind=MESSAGE):
+    data = {'content':content[:1900], 'flags':EPHEMERAL, 'allowed_mentions':{'parse':[]}}
+    if components is not None:
+        data['components'] = components
+    return {'type':kind, 'data':data}
+
+
+class DiscordBot:
+    def __init__(self, notifier):
+        self.notifier = notifier
+        self.runtime = notifier.runtime
+        self.store = self.runtime / 'discord-control.json'
+        self.pending = {}            # nonce -> (account id, expires monotonic)
+        self.ready = asyncio.Event()
+        self.application_id = None
+        self.config = None
+        self.last_content = None
+        self.last_edit = 0.0
+        self.message_id = None
+        self.tasks = set()           # Click responses use REST, so they outlive a Gateway reconnect.
+
+    # ---- REST -------------------------------------------------------------------
+    async def rest(self, session, method, path, payload=None, auth=True):
+        headers = {'Authorization':'Bot '+self.config['token']} if auth else {}
+        for attempt in range(2):
+            async with session.request(method, API+path, json=payload, headers=headers,
+                                       allow_redirects=False) as response:
+                if response.status == 429 and attempt == 0:
+                    data = await response.json()
+                    await asyncio.sleep(max(.5, min(float(data.get('retry_after', 1)), 10)))
+                    continue
+                body = await response.json() if response.content_type == 'application/json' else {}
+                return response.status, body
+        return 429, {}
+
+    # ---- Interactions -----------------------------------------------------------
+    def account(self, accounts, ident):
+        return next((a for a in accounts if a.get('id') == ident), None)
+
+    def authorized(self, interaction):
+        user = (interaction.get('member') or {}).get('user') or interaction.get('user') or {}
+        return (str(user.get('id')) == self.config['owner']
+                and str(interaction.get('channel_id')) == self.config['channel'])
+
+    async def handle(self, interaction, accounts):
+        """Return (callback, follow-up coroutine or None) for one component interaction."""
+        if interaction.get('type') != 3:
+            return None, None
+        if not self.authorized(interaction):
+            self.notifier.report(bot_last_rejected=round(time.time()*1000))
+            return ephemeral('你沒有操作這個助手的權限。'), None
+        parts = str((interaction.get('data') or {}).get('custom_id', '')).split(':')
+        if parts[:2] == ['kd', 'refresh']:
+            return {'type':UPDATE, 'data':control_message(accounts)}, None
+        if len(parts) < 3 or parts[0] != 'kd' or parts[2] not in {'A', 'B', 'C'}:
+            return ephemeral('無法辨識的按鈕。'), None
+        op, ident = parts[1], parts[2]
+        account = self.account(accounts, ident)
+        if account is None:
+            return ephemeral('找不到這個帳號，請按「更新狀態」。'), None
+        label = str(account.get('label') or ident)
+        if op == 'requeue':
+            nonce = secrets.token_hex(8)
+            self.pending = {k:v for k, v in self.pending.items() if v[1] > time.monotonic()}
+            self.pending[nonce] = (ident, time.monotonic() + CONFIRM_SECONDS)
+            return ephemeral(
+                f'確定讓 **{label}** 離開目前箱並重新監看？\n會放棄原順位；若已輪到，會走網站的「購入キャンセル」取消後返回選箱，不選籤、不付款。{CONFIRM_SECONDS} 秒內有效。',
+                [{'type':1, 'components':[
+                    {'type':2, 'style':4, 'label':'確定離箱', 'custom_id':f'kd:confirm:{ident}:{nonce}'},
+                    {'type':2, 'style':2, 'label':'取消', 'custom_id':f'kd:cancel:{ident}:{nonce}'}]}]), None
+        if op in {'confirm', 'cancel'}:
+            nonce = parts[3] if len(parts) > 3 else ''
+            entry = self.pending.pop(nonce, None)
+            if op == 'cancel':
+                return ephemeral('已取消，未離箱。', [], UPDATE), None
+            if entry is None or entry[0] != ident or entry[1] < time.monotonic():
+                return ephemeral('這個確認已失效或已使用過，未離箱；請重新按「離箱」。', [], UPDATE), None
+            return ephemeral(f'⏳ {label}：正在送出離箱…', [], UPDATE), self.perform(ident, 'requeue', account)
+        if op not in {'inspect', 'start', 'stop'}:
+            return ephemeral('不支援的操作。'), None
+        return ephemeral(f'⏳ {label}：正在送出「{ACTIONS[op]}」…', kind=DEFERRED), self.perform(ident, op, account)
+
+    async def perform(self, ident, op, account):
+        """Run one action through the local API and return the text to show."""
+        label = str(account.get('label') or ident)
+        data = {'id':ident, 'action':op, 'source':'discord'}
+        if op == 'requeue':
+            data['confirmed'] = True
+        if op == 'start':
+            from native_ui import detected_product_url  # Same rule as the main window.
+            try:
+                data.update(account.get('config') or {})
+                data['url'] = detected_product_url(account)
+            except ValueError as error:
+                return f'⚠️ {label}：{error}'
+            data.update(id=ident, action=op, source='discord')
+        status, body = await self.notifier.local_api('action', data)
+        if status == 200:
+            tail = '離箱在背景處理，結果會顯示在控制訊息。' if op == 'requeue' else ''
+            return f'✅ {label}：已送出「{ACTIONS[op]}」。{tail}'
+        return f'⚠️ {label}：{str(body.get("error") or "背景服務未回應")[:300]}'
+
+    # ---- Control message --------------------------------------------------------
+    async def update_status(self, session, accounts, force=False):
+        if not self.ready.is_set() or not self.config:
+            return
+        payload = control_message(accounts)
+        signature = json.dumps([payload['components'], payload['content'].rsplit('\n', 1)[0]],
+                               ensure_ascii=False, sort_keys=True)
+        if not force and (signature == self.last_content or time.monotonic() - self.last_edit < EDIT_INTERVAL):
+            return
+        channel = self.config['channel']
+        status = None
+        if self.message_id:
+            status, _ = await self.rest(session, 'PATCH', f'/channels/{channel}/messages/{self.message_id}', payload)
+        if status is None or status == 404:  # No message yet, or it was deleted: post one.
+            status, body = await self.rest(session, 'POST', f'/channels/{channel}/messages', payload)
+            if status == 200:
+                self.message_id = body.get('id')
+                self.notifier.save(self.store, {'channel':channel, 'message_id':self.message_id})
+        self.last_edit = time.monotonic()
+        if status == 200:
+            self.last_content = signature
+            self.notifier.report(bot_connected=True, bot_error=None)
+        else:
+            self.notifier.report(bot_error=f'控制訊息更新失敗（HTTP {status}），請確認 Bot 能在該頻道傳送訊息。')
+
+    # ---- Gateway ----------------------------------------------------------------
+    async def respond(self, session, interaction, accounts):
+        callback, follow = await self.handle(interaction, accounts)
+        if callback is None:
+            return
+        path = f'/interactions/{interaction["id"]}/{interaction["token"]}/callback'
+        status, _ = await self.rest(session, 'POST', path, callback, auth=False)
+        if follow is None or status not in {200, 204}:
+            return
+        text = await follow
+        await self.rest(session, 'PATCH', f'/webhooks/{self.application_id}/{interaction["token"]}/messages/@original',
+                        {'content':text[:1900], 'components':[], 'allowed_mentions':{'parse':[]}}, auth=False)
+        self.last_content = None  # Refresh the control message soon after any action.
+
+    async def connect_once(self, session, config):
+        """One Gateway session; returns to reconnect, raises BotConfigError to wait for new settings."""
+        self.config = config
+        try:
+            stored = json.loads(self.store.read_text(encoding='utf-8'))
+            self.message_id = stored.get('message_id') if stored.get('channel') == config['channel'] else None
+        except (OSError, ValueError):
+            self.message_id = None
+        async with session.ws_connect(GATEWAY, heartbeat=None, max_msg_size=4*1024*1024) as ws:
+            hello = await ws.receive_json(timeout=30)
+            interval = hello['d']['heartbeat_interval'] / 1000
+            sequence, acked = None, True
+            await ws.send_json({'op':2, 'd':{'token':config['token'], 'intents':0,
+                'properties':{'os':'windows', 'browser':'KujiDesk', 'device':'KujiDesk'}}})
+            next_beat = time.monotonic() + interval * random.random()
+            try:
+                while not self.notifier.stop:
+                    if self.notifier.bot_signature() != json.dumps(config, sort_keys=True):
+                        return  # Settings changed: reconnect with the new ones.
+                    if time.monotonic() >= next_beat:
+                        if not acked:
+                            return  # Zombie connection: reconnect.
+                        await ws.send_json({'op':1, 'd':sequence})
+                        acked, next_beat = False, time.monotonic() + interval
+                    try:
+                        message = await ws.receive(timeout=max(.1, min(1, next_beat - time.monotonic())))
+                    except asyncio.TimeoutError:
+                        continue
+                    if message.type in {aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR}:
+                        code = ws.close_code or (message.data if isinstance(message.data, int) else None)
+                        if code == 4004:
+                            raise BotConfigError('Discord Bot 權杖無效，已停止連線；請到設定更新權杖。')
+                        if code in {4010, 4011, 4012, 4013, 4014}:
+                            raise BotConfigError(f'Discord 拒絕連線（代碼 {code}），請確認 Bot 設定。')
+                        return
+                    if message.type != aiohttp.WSMsgType.TEXT:
+                        continue
+                    packet = json.loads(message.data)
+                    if packet.get('s') is not None:
+                        sequence = packet['s']
+                    op = packet.get('op')
+                    if op == 11:
+                        acked = True
+                    elif op == 1:
+                        await ws.send_json({'op':1, 'd':sequence})
+                    elif op in {7, 9}:
+                        if op == 9:
+                            await asyncio.sleep(random.uniform(1, 5))
+                        return
+                    elif op == 0 and packet.get('t') == 'READY':
+                        self.application_id = packet['d']['application']['id']
+                        self.ready.set()
+                        self.notifier.report(bot_connected=True, bot_error=None)
+                        self.last_content = None
+                    elif op == 0 and packet.get('t') == 'INTERACTION_CREATE':
+                        task = asyncio.create_task(self.respond(session, packet['d'], self.notifier.accounts))
+                        self.tasks.add(task)
+                        task.add_done_callback(self.tasks.discard)
+            finally:
+                self.ready.clear()
+
+    async def run(self, session):
+        delay = 5
+        while not self.notifier.stop:
+            try:
+                config = bot_config(self.notifier.settings())
+            except BotConfigError as error:
+                self.notifier.report(bot_connected=False, bot_error=str(error))
+                await asyncio.sleep(5)
+                continue
+            if not config:
+                self.notifier.report(bot_connected=False, bot_error=None)
+                await asyncio.sleep(5)
+                continue
+            started = time.monotonic()
+            try:
+                await self.connect_once(session, config)
+            except BotConfigError as error:
+                self.notifier.report(bot_connected=False, bot_error=str(error))
+                while not self.notifier.stop and self.notifier.bot_signature() == json.dumps(config, sort_keys=True):
+                    await asyncio.sleep(5)
+                continue
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Never include exception text: it could echo the token.
+                self.notifier.report(bot_connected=False, bot_error='Discord 連線中斷，稍後自動重連。')
+            self.notifier.report(bot_connected=False)
+            delay = 5 if time.monotonic() - started > 60 else min(delay * 2, 60)
+            await asyncio.sleep(delay)

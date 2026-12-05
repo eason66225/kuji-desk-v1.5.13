@@ -141,17 +141,46 @@ class Notifier:
         self.status = {'enabled':False, 'connected':False}
         self.stop = False
         self.uncertain_since = {}
+        self.accounts = []
+        self.bot = None
 
     def report(self, **values):
         self.status.update(values)
         self.status['checked_at'] = round(time.time()*1000)
         save_json(self.runtime / 'discord-status.json', self.status)
 
-    def config(self):
+    def settings(self):
         try:
             value = json.loads((self.runtime/'discord.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
-            return None
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def bot_signature(self):
+        from discord_bot import bot_config, BotConfigError
+        try:
+            return json.dumps(bot_config(self.settings()), sort_keys=True)
+        except BotConfigError:
+            return 'invalid'
+
+    def save(self, path, value):
+        save_json(path, value)
+
+    async def local_api(self, path, data=None):
+        """Same local API and session token as the main window; never another host."""
+        auth = json.loads((self.runtime/'panel-session.json').read_text(encoding='utf-8'))
+        headers = {'Authorization':'Bearer '+auth['token']}
+        method = 'GET' if data is None else 'POST'
+        try:
+            async with self.session.request(method, 'http://127.0.0.1:18766/api/'+path, json=data, headers=headers,
+                    allow_redirects=False, timeout=aiohttp.ClientTimeout(total=45)) as response:
+                body = await response.json(content_type=None)
+                return response.status, body if isinstance(body, dict) else {}
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            return None, {'error':'背景服務未回應，結果未確認；請到電腦查看，勿重複操作。'}
+
+    def config(self):
+        value = self.settings()
         if not value.get('enabled'):
             return None
         validate_webhook(value.get('webhook_url', ''))
@@ -227,29 +256,55 @@ class Notifier:
                     self.report(last_error=result['error'])
                 await asyncio.sleep(1)
 
+    def outdated(self, state):
+        """A notifier left over from an older build exits so the current one can start."""
+        from manager import VERSION  # Lazy: manager imports this module.
+        return bool(state.get('version')) and state.get('version') != VERSION
+
+    async def poll(self):
+        """Read /api/state while webhooks or the bot are on; webhook handling is unchanged."""
+        while not self.stop:
+            try:
+                settings = self.settings()
+                config = self.config()
+                bot_on = bool(settings.get('bot_enabled'))
+                if not config and not bot_on:
+                    self.report(enabled=False, connected=False)
+                    await asyncio.sleep(2)
+                    continue
+                status, state = await self.local_api('state')
+                if status != 200:
+                    self.report(enabled=bool(config), connected=False)
+                    await asyncio.sleep(2)
+                    continue
+                if self.outdated(state):
+                    self.stop = True
+                    break
+                self.accounts = state.get('accounts', [])
+                self.report(enabled=bool(config), connected=True)
+                if self.bot is not None:
+                    await self.bot.update_status(self.session, self.accounts)
+                if config:
+                    await self.process(self.accounts, config, self.session)
+            except Exception:
+                self.report(enabled=True, connected=False, poll_error='無法讀取背景服務或本機設定；系統會繼續嘗試。')
+            await asyncio.sleep(1)
+
     async def run(self):
+        from discord_bot import DiscordBot
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15),
                 headers={'User-Agent':'KujiDesk/1.2 LocalNotifications'}) as session:
-            while not self.stop:
+            self.session = session
+            self.bot = DiscordBot(self)
+            bot = asyncio.create_task(self.bot.run(session))
+            try:
+                await self.poll()
+            finally:
+                bot.cancel()
                 try:
-                    config = self.config()
-                    if not config:
-                        self.report(enabled=False,connected=False)
-                        await asyncio.sleep(2)
-                        continue
-                    auth = json.loads((self.runtime/'panel-session.json').read_text(encoding='utf-8'))
-                    async with session.get('http://127.0.0.1:18766/api/state',
-                            headers={'Authorization':'Bearer '+auth['token']}, allow_redirects=False) as response:
-                        if response.status != 200:
-                            self.report(enabled=True,connected=False)
-                            await asyncio.sleep(2)
-                            continue
-                        state = await response.json()
-                    self.report(enabled=True, connected=True)
-                    await self.process(state.get('accounts',[]), config, session)
-                except Exception:
-                    self.report(enabled=True, connected=False, poll_error='無法讀取背景服務或本機設定；系統會繼續嘗試。')
-                await asyncio.sleep(1)
+                    await bot
+                except (asyncio.CancelledError, Exception):
+                    pass
 
 
 def acquire_lock(runtime):

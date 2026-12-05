@@ -17,8 +17,8 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
 from windows_focus import find_account_window, activate_account_window, should_minimize, minimize_account_window
 
-VERSION='1.5.51'
-UI_VERSION='1.5.51'
+VERSION='1.5.52'
+UI_VERSION='1.5.52'
 # Phases where stopping the service would interrupt a live website queue.
 LIVE_PHASES={'opening','submitting','waiting','ready','leaving'}
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
@@ -367,9 +367,9 @@ class NativeUI:
             config = {}
         dialog = tk.Toplevel(self.root)
         self.discord_dialog = dialog
-        dialog.title('Discord Webhook 通知設定')
+        dialog.title('Discord 通知與手機遙控設定')
         dialog.configure(bg=PANEL)
-        dialog.geometry('680x640')
+        dialog.geometry('680x900')
         dialog.resizable(False, False)
         dialog.transient(self.root)
 
@@ -439,6 +439,36 @@ class NativeUI:
         tk.Entry(rep_row, textvariable=repeat_seconds, width=6, bg=BG, fg=TEXT, insertbackground=TEXT, relief='flat').pack(side='left', padx=4, ipady=4)
         self.label(rep_row, '秒提醒一次，最短 10 秒）', color=MUTED).pack(side='left')
 
+        # T-025: phone remote through a Discord bot (outbound Gateway only; no web panel exposed).
+        bot_enabled = tk.BooleanVar(value=config.get('bot_enabled', False))
+        bot_token = tk.StringVar(value=config.get('bot_token', ''))
+        bot_channel = tk.StringVar(value=config.get('bot_channel_id', ''))
+        bot_owner = tk.StringVar(value=config.get('bot_owner_id', ''))
+        bot_frame = tk.LabelFrame(body, text=' 手機遙控（Discord Bot） ', bg=PANEL, fg=MUTED, font=('Microsoft JhengHei UI', 10), padx=12, pady=8)
+        bot_frame.pack(fill='x', pady=8)
+        tk.Checkbutton(bot_frame, text='啟用手機遙控（重新查看／開始監看／停止／離箱）', variable=bot_enabled, bg=PANEL, fg=TEXT, selectcolor=BG,
+                       activebackground=PANEL, activeforeground=TEXT, font=('Microsoft JhengHei UI', 10)).pack(anchor='w', pady=2)
+        for text, var, secret in (('Bot 權杖（Token）：', bot_token, True), ('控制頻道 ID：', bot_channel, False),
+                                  ('你的 Discord 使用者 ID（只有這個人能按）：', bot_owner, False)):
+            row = tk.Frame(bot_frame, bg=PANEL)
+            row.pack(fill='x', pady=2)
+            self.label(row, text, color=MUTED).pack(side='left')
+            tk.Entry(row, textvariable=var, show='•' if secret else '', bg=BG, fg=TEXT, insertbackground=TEXT,
+                     relief='flat', font=('Segoe UI', 10)).pack(side='left', fill='x', expand=True, ipady=4, padx=(6, 0))
+        try:
+            bot_state = json.loads((self.runtime / 'discord-status.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            bot_state = {}
+        if not config.get('bot_enabled'):
+            bot_text = '遙控狀態：未啟用'
+        elif bot_state.get('bot_error'):
+            bot_text = '遙控狀態：' + str(bot_state['bot_error'])[:120]
+        else:
+            bot_text = '遙控狀態：' + ('已連線，控制訊息在指定頻道' if bot_state.get('bot_connected') else '連線中…')
+        self.label(bot_frame, bot_text, size=9, color=MUTED).pack(anchor='w', pady=(4, 0))
+        self.label(bot_frame, '權杖等同 Bot 密碼，只存在這台電腦，勿分享。輪到後的抽籤與付款仍需在電腦上由你操作。',
+                   size=9, color=MUTED).pack(anchor='w', pady=(2, 0))
+
         self.label(body, '設定只儲存在這台電腦；儲存後立即生效，不會中斷排隊。', size=9, color=MUTED).pack(anchor='w', pady=(8, 12))
 
         actions = tk.Frame(body, bg=PANEL)
@@ -465,9 +495,16 @@ class NativeUI:
                     'cloudflare_popup': cloudflare_popup.get(),
                     'ahead_threshold': threshold, 'repeat_enabled': repeat.get(), 'repeat_seconds': seconds}
 
+        def bot_values():
+            from discord_bot import bot_config
+            value = {'bot_enabled': bot_enabled.get(), 'bot_token': bot_token.get().strip(),
+                     'bot_channel_id': bot_channel.get().strip(), 'bot_owner_id': bot_owner.get().strip()}
+            bot_config(value)  # Raises a readable error when enabled with bad fields.
+            return value
+
         def save():
             try:
-                value = values()
+                value = {**config, **values(), **bot_values()}
                 save_json(self.runtime / 'discord.json', value)
                 spawn_notifier(self.runtime)
             except Exception as error:
