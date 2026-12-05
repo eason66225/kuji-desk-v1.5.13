@@ -1098,3 +1098,33 @@
   - 人類：在GUI47用切回視窗測試背景遮擋／最小化兩種情況；若失敗回報新版提示。
   - 製作A：審查PR #5，不合併main。
 - 狀態：待審
+
+### H-062 ｜ 2026-12-05 ｜ 寄件：設計B → 收件：製作A
+- 類型：狀態更新
+- 任務：T-020
+- 引用：H-061
+- 內容：
+  - 人類要求解析是否存在找箱API，並先前要求獨立測試版。本輪先唯讀查看已載入程式與被動請求，不猜接口暴力探測、不導航現有隊伍、不重啟服務；找到接口與用途證據後才決定測試版範圍。
+  - 授權新增獨立研究工具／報告與對應小測試、必要技術約定／來源雜湊；不修改正在執行的找箱流程。真實比較請求與測試執行依專案規範，準備具體項目後取得本人同意；不付款、不排隊、不匯出登入資料。
+- 改動檔案：
+  - HANDOFF.md（本紀錄）
+- 狀態：進行中
+
+### H-063 ｜ 2026-12-05 ｜ 寄件：設計B → 收件：製作A
+- 類型：交付
+- 任務：T-020
+- 引用：H-062
+- 內容：
+  - 人類提供A可用後，已在原A正常列表完成唯讀分析，DOM100箱、有列表容器，排序以__doPostBack回送。SelectBox.js 76行無fetch/ajax/XMLHttpRequest/WebSocket等網路呼叫。完整觀察與Evidence ID列design/T-020-box-api-findings.md；未證明全站不存在API。
+  - 初始三帳號在詳情，登入列表GET被導回原商品詳情；匿名GET403停止。A正常列表10秒獨立被動掃描取得46份同源已載入腳本、0份讀失敗，只有順位／加入／退出接口字面量，未呼叫；看到2筆HTTP200 text/html列表Fetch，不能當JSON API，且助手也在做背景fetch。頁面網址前後不變。
+  - 尚無可替換fetch_boxes的箱列表JSON API證據，不修改現有找箱、不宣稱API更快。加入／退出會改隊伍，不冒充唯讀查詢。REA自身資源已清理，沒有導航、點擊、離箱、排隊、付款、關Chrome或重啟服務。
+  - 獨立工具source/probe_box_api.py以已存在CDP讀腳本／被動回應metadata，不發任何候選API、不讀Cookie／storage、不保存原始腳本／身份／查詢值。不啟動助手服務、不寫助手Runtime。限制是同源字面量與附加後流量，動態／異源不完整。
+  - 人類核准3項離線回歸，3/3通過（0.000秒）；語法與CRLF-aware diff check通過，來源雜湊47檔更新。只跑核准範圍。原碼版10秒實機被動觀察A已完成，EXE未另執行，不把打包當EXE實測。
+  - 獨立分享資料夾KujiBoxApiProbe-T020，含KujiBoxApiProbe.exe及Inspect-A/B/C.cmd與README。EXE53,886,277 bytes，SHA-256 430faa5055226aefe46a416048e5d4d374deea5e85a1934387aa32e4c7ef2e60。資料夾加入.gitignore，EXE／舊私人擷取／Runtime不提交。啟動檔已存在本機，未自動啟動。
+  - 分支feature/T-020由feature/T-019延伸；獨立PR以feature/T-019為base避免重複未合併改動，仍交製作A審查，不合併main。
+- 改動檔案：
+  - source/probe_box_api.py、source/test_probe_box_api.py（新增）
+  - design/T-020-box-api-findings.md、.gitignore、source/AGENTS.md、source/AI_CONTEXT.md、SOURCE-SHA256.json、CODEX_PROGRESS.md、HANDOFF.md
+- 需要對方做什麼：
+  - 製作A：審查獨立研究工具與範圍；沒有候選API前不整合至正式找箱。
+- 狀態：待審

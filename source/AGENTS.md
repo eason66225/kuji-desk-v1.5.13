@@ -1,5 +1,10 @@
 # Kuji 管理程式工作規範
 
+## T-020 獨立找箱API探查
+- probe_box_api.py僅讀既有帳號同源腳本與附加後回應metadata，不導航、不fetch候選、不輸出腳本原文／查詢值／身分資料，不改助手Runtime。Debugger／Network監聽只清理本次CDP session，Playwright結束時不browser.close。
+- 靜態字面量只叫candidate，verifiedAsBoxList永遠false；詳情頁或登入／403／重導不能證明列表API不存在。正常列表的專用腳本與唯讀回應未確認前不替換fetch_boxes、不做速度宣稱。
+- python probe_box_api.py --account A --seconds 10；3項離線回歸python -m unittest test_probe_box_api -v須本人同意。獨立build資料夾KujiBoxApiProbe-T020排除Git，不啟動第二個助手服務。
+
 ## UI v1.5.47（服務46）：直接啟用帳號Chrome HWND
 - windows_focus.py依專用偵錯埠監聽PID、chrome.exe與Runtime設定檔命令列核對帳號，只接受唯一有標題Chrome_WidgetWin_1；不依網站標題猜帳號。PowerShell讀程序使用UTF-8與8秒上限，永不記錄命令列。
 - native_ui背景查找與既有focus後，交Tk drain主執行緒呼叫activate_account_window；重查HWND擁有者、僅最小化時ShowWindow(SW_RESTORE)、SetForegroundWindow並核對GetForegroundWindow。移除ASFW_ANY，不永久置頂或注入輸入。

@@ -18,3 +18,4 @@
 **/events-*.jsonl
 **/*.log
 **/*.spec
+/KujiBoxApiProbe-T020/
