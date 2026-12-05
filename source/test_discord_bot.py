@@ -78,6 +78,16 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(key=key, bad=bad), self.assertRaises(BotConfigError):
                 bot_config({**SETTINGS, key:bad})
 
+    def test_invite_url_comes_from_token_with_minimum_permissions(self):
+        import base64
+        head = base64.urlsafe_b64encode(b'123456789012345678').decode().rstrip('=')
+        token = head + '.' + 'G' * 6 + '.' + 'x' * 38
+        url = discord_bot.invite_url('  ' + token + '  ')
+        self.assertEqual(url, 'https://discord.com/oauth2/authorize?client_id=123456789012345678&scope=bot&permissions=3072')
+        for bad in ('', 'short', TOKEN):   # TOKEN's first part is not a numeric ID.
+            with self.subTest(bad=bad), self.assertRaises(BotConfigError):
+                discord_bot.invite_url(bad)
+
     def test_control_message_shows_cards_and_only_available_buttons(self):
         accounts = [dict(ACCOUNT, id=i, label='很長的*帳號*名稱'*10, note='備註'*100) for i in 'ABC']
         message = control_message(accounts)
@@ -196,6 +206,23 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('上次資料', text)
         _, follow = await self.bot.handle(click('kd:odds:A'), [dict(ACCOUNT, inventory={})])
         self.assertIn('還沒有', await follow)
+
+    async def test_summon_and_status_loop_never_post_two_panels(self):
+        # Seen live (1.5.54): /遙控 while the 1 s status loop ran left two control messages.
+        self.bot.ready.set()
+        self.bot.session = object()
+        self.bot.message_id = 'old'
+        calls = []
+        async def rest(session, method, path, payload=None, auth=True):
+            calls.append(method)
+            await asyncio.sleep(0.01)   # Discord round trip; lets the other task run.
+            return (200, {'id':'new%d' % len(calls)}) if method == 'POST' else (200, {})
+        self.bot.rest = rest
+        _, follow = await self.bot.handle(dict(click(''), type=2, data={'name':'remote'}), [ACCOUNT])
+        await asyncio.gather(follow, self.bot.update_status(None, [dict(ACCOUNT, queueAhead=3)]),
+                             self.bot.update_status(None, [dict(ACCOUNT, queueAhead=2)], force=True))
+        self.assertEqual(calls.count('POST'), 1)
+        self.assertEqual(calls.count('DELETE'), 1)
 
     async def test_summon_command_reposts_panel_and_deletes_old(self):
         command = dict(click(''), type=2, data={'name':'remote'})

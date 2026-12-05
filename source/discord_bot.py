@@ -7,6 +7,7 @@ the local API, exactly like pressing the button in the main window. It never tou
 website, verification, ticket selection or payment.
 """
 import asyncio
+import base64
 import json
 import random
 import re
@@ -61,6 +62,22 @@ def plain(value, limit):
     if len(text) > limit:
         text = text[:limit-1] + '…'
     return re.sub(r'([\\*_`~|>#\[\]()])', r'\\\1', text)
+
+
+INVITE_PERMISSIONS = 1024 | 2048   # View Channel + Send Messages; nothing else.
+
+
+def invite_url(token):
+    """Invite link for the bot this token belongs to (the token starts with the bot's own ID)."""
+    token = str(token or '').strip()
+    head = token.split('.', 1)[0]
+    try:
+        ident = base64.urlsafe_b64decode(head + '=' * (-len(head) % 4)).decode('ascii')
+    except (ValueError, UnicodeDecodeError):
+        ident = ''
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{50,100}', token) or not re.fullmatch(r'\d{15,21}', ident):
+        raise BotConfigError('請先貼上正確的 Bot 權杖，才能產生邀請網址。')
+    return f'https://discord.com/oauth2/authorize?client_id={ident}&scope=bot&permissions={INVITE_PERMISSIONS}'
 
 
 def account_card(account):
@@ -125,6 +142,7 @@ class DiscordBot:
     def __init__(self, notifier):
         self.notifier = notifier
         self.session = None
+        self.publish_lock = asyncio.Lock()  # One post/edit of the control message at a time.
         self.runtime = notifier.runtime
         self.store = self.runtime / 'discord-control.json'
         self.pending = {}            # nonce -> (account id, expires monotonic)
@@ -225,13 +243,15 @@ class DiscordBot:
 
     async def summon(self, accounts):
         """Post a fresh control message at the bottom of the channel and remove the old one."""
-        old, self.message_id, self.last_content = self.message_id, None, None
-        await self.update_status(self.session, accounts, force=True)
-        if not self.message_id:
-            self.message_id = old
-            return '⚠️ 遙控訊息沒有送出，請確認 Bot 能在這個頻道傳送訊息。'
-        if old and old != self.message_id:
-            await self.rest(self.session, 'DELETE', f'/channels/{self.config["channel"]}/messages/{old}')
+        # Hold the lock throughout, or the 1 s status loop sees "no message" and posts a second panel.
+        async with self.publish_lock:
+            old, self.message_id, self.last_content = self.message_id, None, None
+            await self.publish(self.session, accounts, force=True)
+            if not self.message_id:
+                self.message_id = old
+                return '⚠️ 遙控訊息沒有送出，請確認 Bot 能在這個頻道傳送訊息。'
+            if old and old != self.message_id:
+                await self.rest(self.session, 'DELETE', f'/channels/{self.config["channel"]}/messages/{old}')
         return '✅ 遙控已在頻道最下方。'
 
     async def register_command(self, session):
@@ -262,6 +282,11 @@ class DiscordBot:
 
     # ---- Control message --------------------------------------------------------
     async def update_status(self, session, accounts, force=False):
+        async with self.publish_lock:
+            await self.publish(session, accounts, force)
+
+    async def publish(self, session, accounts, force=False):
+        """Edit (or post) the control message; callers hold publish_lock."""
         if not self.ready.is_set() or not self.config:
             return
         payload = control_message(accounts)

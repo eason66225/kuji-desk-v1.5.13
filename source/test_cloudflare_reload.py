@@ -48,8 +48,22 @@ class CloudflareReloadTests(unittest.IsolatedAsyncioTestCase):
             self.a.check_cloudflare(CHALLENGE)
         task = self.a.cloudflare_task
         if task:
-            await task
+            await self.settle(task)
         return [e['message'] for e in self.a.events]
+
+    async def settle(self, task):
+        # Since 1.5.55 the watch after the notice has no time limit (only the person pauses),
+        # so a challenge that never clears would wait forever: stop it once nothing changes.
+        for _ in range(5000):
+            if task.done():
+                break
+            await real_sleep(0)
+        if not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
     async def test_list_watching_reloads_once_and_resumes_without_discord_notice(self):
         messages = await self.detect('watching')

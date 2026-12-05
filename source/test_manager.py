@@ -517,7 +517,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         a.enter_queue.assert_not_awaited()
         self.assertTrue(any('TimeoutError' in e['message'] for e in a.events))
 
-    async def test_soldout_resume_runs_once_and_respects_switch(self):
+    async def test_soldout_resume_runs_once_and_ignores_old_switch(self):
         # schedule_soldout_resume() was folded into query_inventory_api(): a confirmed
         # 0 on the recorded box starts resume_after_soldout once per (pid, box).
         a=self.a;self.inventory_page(0);a.leave_and_requeue=AsyncMock()
@@ -525,10 +525,12 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         await a.soldout_task
         self.assertEqual(a.queue_reason,'SoldOut')
         a.leave_and_requeue.assert_awaited_once()
+        # Since 1.5.55 sold-out always resumes; an old saved False no longer pauses it.
         a.soldout_attempt=None;a.config['autoResumeSoldOut']=False
         await a.query_inventory_api()
         await a.soldout_task
-        self.assertEqual(a.leave_and_requeue.await_count,1)
+        self.assertEqual(a.leave_and_requeue.await_count,2)
+        self.assertTrue(validate_config({**CONFIG,'autoResumeSoldOut':False})['autoResumeSoldOut'])
 
     async def test_empty_list_wait_expires_after_one_hour(self):
         from unittest.mock import patch

@@ -17,8 +17,8 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
 from windows_focus import find_account_window, activate_account_window, should_minimize, minimize_account_window
 
-VERSION='1.5.54'
-UI_VERSION='1.5.54'
+VERSION='1.5.55'
+UI_VERSION='1.5.55'
 # Phases where stopping the service would interrupt a live website queue.
 LIVE_PHASES={'opening','submitting','waiting','ready','leaving'}
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
@@ -154,7 +154,6 @@ class NativeUI:
         self.connection=tk.StringVar(value='正在連接背景服務…')
         self.notice=tk.StringVar(value='關閉此視窗不會自動退出網站隊伍。')
         self.count=tk.StringVar(value='70');self.low=tk.StringVar(value='2.2');self.high=tk.StringVar(value='4.5')
-        self.auto=tk.BooleanVar(value=True)
         self.entry_refresh=tk.BooleanVar(value=True)
         self.auto_refresh_inv=tk.BooleanVar(value=True)
         self.last_auto_inv_time=time.time()
@@ -221,22 +220,7 @@ class NativeUI:
                          font=('Microsoft JhengHei UI',10,'bold' if bg or primary else 'normal'),cursor='hand2')
 
     def build(self):
-        # Top Menu bar
-        menubar = tk.Menu(self.root)
-        settings_menu = tk.Menu(menubar, tearoff=0)
-        settings_menu.add_command(label='🔔 Discord Webhook 通知設定...', command=self.discord_settings)
-        settings_menu.add_command(label='💾 儲存監看秒數與籤數設定', command=self.save_settings)
-        settings_menu.add_separator()
-        settings_menu.add_command(label='❌ 離開', command=self.close)
-        menubar.add_cascade(label='設定 (S)', menu=settings_menu)
-
-        tools_menu = tk.Menu(menubar, tearoff=0)
-        tools_menu.add_command(label='執行紀錄', command=self.show_logs)
-        tools_menu.add_command(label='🔄 重新整理介面 (F5)', command=self.reload_gui)
-        tools_menu.add_command(label='⚡ 開啟／關閉背景服務', command=self.toggle_control)
-        tools_menu.add_command(label='🔁 重新啟動背景服務', command=self.restart_service)
-        menubar.add_cascade(label='工具 (T)', menu=tools_menu)
-        self.root.config(menu=menubar)
+        # The old 設定／工具 menu bar only duplicated buttons in the header and settings area; removed.
         self.root.bind('<F5>', lambda e: self.reload_gui())
 
         header=tk.Frame(self.root,bg=BG);header.pack(fill='x',padx=24,pady=(18,12))
@@ -254,14 +238,12 @@ class NativeUI:
             tk.Entry(settings,textvariable=var,width=8,bg='#101720',fg=TEXT,insertbackground=TEXT,
                      relief='flat').grid(row=1,column=col,padx=5,ipady=7)
         settings.columnconfigure(0,weight=1)
-        tk.Checkbutton(settings,text='箱子售完後自動找新箱',variable=self.auto,bg=PANEL,fg=TEXT,
-                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=0,column=0,sticky='w',pady=(4,0))
         self.button(settings,'停止全部監看',lambda:self.batch('stop'),bg=RED,fg=ON_ACCENT).grid(row=2,column=1,columnspan=2,pady=(8,0))
         self.button(settings,'一起開始監看',lambda:self.batch('start'),bg=GREEN,fg=ON_ACCENT).grid(row=2,column=3,pady=(8,0))
         tk.Checkbutton(settings,text='啟用入場重新整理功能',variable=self.entry_refresh,bg=PANEL,fg=TEXT,
-                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=1,column=0,sticky='w',pady=(4,0))
+                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=0,column=0,sticky='w',pady=(4,0))
         tk.Checkbutton(settings,text='每 3 分鐘自動重新讀取全部籤數',variable=self.auto_refresh_inv,bg=PANEL,fg=TEXT,
-                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=2,column=0,sticky='w',pady=(4,0))
+                       selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=1,column=0,sticky='w',pady=(4,0))
         self.button(settings,'更新全部籤數',lambda:self.batch('api_inventory')).grid(
             row=3,column=1,columnspan=2,padx=8,pady=(4,0))
         self.button(settings,'儲存秒數／監看設定',self.save_settings).grid(row=3,column=3,sticky='e',pady=(4,0))
@@ -317,7 +299,6 @@ class NativeUI:
                 if 'count' in data: self.count.set(str(data['count']))
                 if 'minSeconds' in data: self.low.set(str(data['minSeconds']))
                 if 'maxSeconds' in data: self.high.set(str(data['maxSeconds']))
-                if 'autoResumeSoldOut' in data: self.auto.set(bool(data['autoResumeSoldOut']))
                 if 'entryRefresh' in data: self.entry_refresh.set(bool(data['entryRefresh']))
                 if 'autoRefreshInventory' in data: self.auto_refresh_inv.set(bool(data['autoRefreshInventory']))
             except Exception:
@@ -351,7 +332,7 @@ class NativeUI:
 
     def config(self):
         return {'url':ORIGIN,'count':int(self.count.get()),'minSeconds':float(self.low.get()),
-                'maxSeconds':float(self.high.get()),'autoResumeSoldOut':self.auto.get(),
+                'maxSeconds':float(self.high.get()),'autoResumeSoldOut':True,
                 'entryRefresh':self.entry_refresh.get(),
                 'autoRefreshInventory':self.auto_refresh_inv.get()}
 
@@ -369,7 +350,7 @@ class NativeUI:
         self.discord_dialog = dialog
         dialog.title('Discord 通知與手機遙控設定')
         dialog.configure(bg=PANEL)
-        dialog.geometry('680x900')
+        dialog.geometry('680x950')
         dialog.resizable(False, False)
         dialog.transient(self.root)
 
@@ -455,6 +436,25 @@ class NativeUI:
             self.label(row, text, color=MUTED).pack(side='left')
             tk.Entry(row, textvariable=var, show='•' if secret else '', bg=BG, fg=TEXT, insertbackground=TEXT,
                      relief='flat', font=('Segoe UI', 10)).pack(side='left', fill='x', expand=True, ipady=4, padx=(6, 0))
+
+        def invite():
+            from discord_bot import BotConfigError, invite_url
+            try:
+                url = invite_url(bot_token.get())
+            except BotConfigError as error:
+                messagebox.showerror('Discord 設定', str(error), parent=dialog)
+                return
+            dialog.clipboard_clear()
+            dialog.clipboard_append(url)
+            import webbrowser
+            webbrowser.open(url)
+            self.notice.set('已複製邀請網址並用瀏覽器開啟；選你的伺服器後按「授權」。')
+
+        invite_row = tk.Frame(bot_frame, bg=PANEL)
+        invite_row.pack(fill='x', pady=(4, 2))
+        self.button(invite_row, '🔗 產生邀請網址', invite).pack(side='left')
+        self.label(invite_row, '貼上權杖後按這裡，把 Bot 邀請進你的伺服器（會複製網址並開啟瀏覽器）。',
+                   size=9, color=MUTED).pack(side='left', padx=(8, 0))
         try:
             bot_state = json.loads((self.runtime / 'discord-status.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):

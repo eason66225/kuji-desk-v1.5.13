@@ -46,14 +46,15 @@ from details import parse_detail_text, parse_detail_html, READ_DETAIL
 from notifications import spawn_notifier
 from cloudflare_pause import requires_cloudflare_verification
 from service_runtime import bind_listener, remember_runtime
-from plain_chrome import connect_account_chrome
+from plain_chrome import chrome_listening, connect_account_chrome
 
 # (Runtime path defined above)
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡與 native_ui.py 的 VERSION／UI_VERSION。
-VERSION = '1.5.54'
+VERSION = '1.5.55'
 DISCORD_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'api_inventory':'查詢配率'}
 NOTIFIER_KEEPALIVE_SECONDS = 30
+REATTACH_SECONDS = 30          # Retry taking over a still-running account Chrome after a restart or drop.
 ORIGIN = 'https://on-line.1kuji.com'
 LIST_PATH = '/Form/Product/SelectBox.aspx'
 DETAIL_PATH = '/Form/Product/SelectBoxDetail.aspx'
@@ -174,7 +175,7 @@ def validate_config(data):
     if not 1 <= count <= 1000 or not 2.2 <= low <= high <= 300:
         raise ValueError('張數需為 1–1000，隨機間隔需為 2.2–300 秒且最短不大於最長。')
     return {'url':url, 'pid':pid, 'count':count, 'minSeconds':low, 'maxSeconds':high,
-            'autoResumeSoldOut':bool(data.get('autoResumeSoldOut', True)),
+            'autoResumeSoldOut':True,   # Always on (T-025 follow-up): only the person pauses monitoring.
             'entryRefresh':bool(data.get('entryRefresh', True))}
 
 
@@ -189,7 +190,7 @@ CLOUDFLARE_RELOAD_NOTE = 'Cloudflare 驗證出現，3 秒後自動重新整理�
 # 否則 Cloudflare 通知的比對會失效；兩邊要一起改，未來應抽成共用常數。
 CLOUDFLARE_PAUSE_NOTE = 'Cloudflare 要求真人驗證，自動監看已暫停。'
 CLOUDFLARE_RELOAD_CHECKS = 30   # x 2 s: the site's own check sometimes needs well over 20 s.
-CLOUDFLARE_WATCH_CHECKS = 60    # x 5 s: after the notice, keep reading (never clicking) for 5 min.
+CLOUDFLARE_WATCH_SECONDS = 5    # After the notice, keep reading (never clicking) until it clears or the person acts.
 
 
 class Account:
@@ -221,6 +222,8 @@ class Account:
         self.cloudflare_paused = False
         self.cloudflare_reload_at = 0
         self.cloudflare_task = None
+        self.resume_mode = None      # 'watch' / 'queue': carry on by itself once Chrome is reachable.
+        self.reattach_error = None
         self.entry_cooldown_until = 0.0
         self.entry_passed_at = None
         self.cancel = asyncio.Event()
@@ -231,6 +234,8 @@ class Account:
                 self.config = saved.get('config', {})
                 self.label = saved.get('label', self.label)
                 self.chrome_profile_directory = saved.get('chromeProfile')
+                self.resume_mode = saved.get('resume') or (
+                    'watch' if saved.get('phase') == 'watching' else 'queue' if saved.get('phase') in ACTIVE else None)
                 if saved.get('phase') in ACTIVE:
                     self.phase = 'uncertain'
                     self.target, self.metrics = saved.get('target'), saved.get('metrics', {})
@@ -239,7 +244,8 @@ class Account:
                 self.phase, self.note = 'uncertain', '上次紀錄無法讀取，請確認網站狀態後結束本次任務。'
 
     def persist(self):
-        value = {'phase':self.phase, 'label':self.label, 'config':self.config, 'target':self.target, 'metrics':self.metrics, 'chromeProfile':self.chrome_profile_directory}
+        value = {'phase':self.phase, 'label':self.label, 'config':self.config, 'target':self.target, 'metrics':self.metrics, 'chromeProfile':self.chrome_profile_directory,
+                 'resume':self.resume_mode}
         temp = self.journal.with_suffix('.tmp')
         with temp.open('w', encoding='utf-8') as f:
             json.dump(value, f, ensure_ascii=False)
@@ -337,6 +343,7 @@ class Account:
             self.config = config
         if self.phase == 'closed':
             self.phase = 'idle'
+        self.resume_mode = None
         self.note = '已開啟帳號 '+self.id+' 的專用 Chrome，請在視窗內手動登入與完成驗證。'
         self.persist()
         self.event(self.note)
@@ -346,6 +353,10 @@ class Account:
         if getattr(self, 'browser', None) is not browser:
             return
         self.browser = None
+        if self.phase == 'watching' or self.entry_pending:
+            self.resume_mode = 'watch'
+        elif self.phase in ACTIVE:
+            self.resume_mode = 'queue'
         self.cancel.set()
         for task in (self.task, self.soldout_task):
             if task and not task.done():
@@ -512,8 +523,9 @@ class Account:
                 self.cloudflare_task = None
 
     async def watch_cloudflare_cleared(self, resume):
-        for _ in range(CLOUDFLARE_WATCH_CHECKS):
-            await asyncio.sleep(5)
+        # No time limit: monitoring only pauses when the person presses stop (T-025 follow-up).
+        while not self.manager.shutting_down:
+            await asyncio.sleep(CLOUDFLARE_WATCH_SECONDS)
             if not self.cloudflare_paused or self.note != CLOUDFLARE_PAUSE_NOTE:
                 return  # The person already acted (inspect, restart, stop, start).
             page = self.cloudflare_page()
@@ -531,16 +543,21 @@ class Account:
                 self.event('Cloudflare 驗證畫面已消失，自動重新查看並接續一次')
                 try:
                     await self.resume_after_cloudflare(resume)
+                    failed = False
                 except Exception as error:
+                    failed = True
                     self.cloudflare_paused = True
                     if self.phase not in {'idle', 'uncertain'}:
                         self.phase = 'uncertain' if self.target else 'idle'
                     self.note = CLOUDFLARE_PAUSE_NOTE
                     self.persist()
-                    self.event('自動接續未完成，維持暫停：'+str(error)[:160])
-                    return
-                self.event('Cloudflare 驗證已通過，已接續原本工作')
-            return
+                    self.event('自動接續未完成，1 分鐘後再試：'+str(error)[:160])
+                else:
+                    self.event('Cloudflare 驗證已通過，已接續原本工作')
+            if not failed:
+                return
+            await asyncio.sleep(60)  # Outside the lock, so the person's buttons still work.
+
 
     async def wait_temporary_page(self, entry_only=False, page=None):
         """Retry only a temporary error page, never an established queue."""
@@ -1339,7 +1356,7 @@ class Account:
         if info['remaining'] == 0 and self.target and self.matches_target():
             key = (self.config.get('pid'), self.target['id'])
             self.queue_reason, self.queue_alert = 'SoldOut', True
-            if (self.config.get('autoResumeSoldOut', True) and self.soldout_attempt != key
+            if (self.soldout_attempt != key
                     and (not self.soldout_task or self.soldout_task.done())):
                 self.soldout_attempt = key
                 self.soldout_task = asyncio.create_task(self.resume_after_soldout(key))
@@ -1348,7 +1365,7 @@ class Account:
     async def resume_after_soldout(self,key):
         async with self.lock:
             if (self.manager.shutting_down or key!=(self.config.get('pid'),(self.target or {}).get('id'))
-                    or self.queue_reason!='SoldOut' or not self.config.get('autoResumeSoldOut',True)):
+                    or self.queue_reason!='SoldOut'):
                 return
             if not self.page or self.page.is_closed():
                 self.event('籤筒已售完，請開啟獨立視窗後離箱重新監看。')
@@ -1658,6 +1675,35 @@ class Account:
             self.event(self.note)
             raise ValueError(self.note) from e
 
+    async def reattach(self):
+        """Take over the account's still-running Chrome again and carry on (after a restart or a CDP drop).
+
+        Never launches Chrome, never navigates: open() adopts the existing tab, inspect_current()
+        only reads it. A queue therefore just continues; a list page goes back to watching.
+        """
+        mode = self.resume_mode
+        try:
+            async with self.lock:
+                if (not mode or self.manager.shutting_down or self.manager.login_only
+                        or (self.page and not self.page.is_closed())):
+                    return
+                async with self.manager.browser_lock:
+                    if self.manager.playwright is None:
+                        self.manager.playwright = await async_playwright().start()
+                await self.open(dict(self.config))
+                await self.inspect_current()
+                if mode == 'watch' and self.phase in {'idle', 'closed'} and not self.cloudflare_paused:
+                    await self.start(dict(self.config))
+                self.event('已自動接回專用 Chrome 並接續' + ('監看' if self.phase == 'watching' else '原本的工作'))
+            self.reattach_error = None
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            message = str(error)[:160]
+            if message != self.reattach_error:  # Log each distinct failure once, not every 30 s.
+                self.reattach_error = message
+                self.event('自動接回未完成，稍後再試：' + message)
+
     async def stop(self):
         if self.phase not in {'watching','recovering'} and not self.entry_pending:
             raise ValueError('只有監看中的任務可停止；不會代你退出既有隊伍。')
@@ -1673,6 +1719,7 @@ class Account:
                 pass
             self.task = None
         self.phase, self.note, self.next_check = 'idle', '已停止監看。', None
+        self.resume_mode = None
         self.persist()
         self.event(self.note)
 
@@ -1683,6 +1730,7 @@ class Account:
         if self.task:
             await self.task
         self.phase, self.note = ('idle' if self.page and not self.page.is_closed() else 'closed'), '已結束助手任務；網站隊伍不會因此取消。'
+        self.resume_mode = None
         self.target, self.queue_no, self.next_check = None, None, None
         self.queue_ahead, self.inventory = None, {}
         self.exit_available = self.refresh_available = False
@@ -1704,6 +1752,16 @@ class Manager:
         self.exit_requested = asyncio.Event()
         self.shutting_down = False
         self.accounts = {i:Account(self, i) for i in 'ABC'}
+
+    async def reattach_loop(self):
+        """Accounts that were working before a restart or CDP drop carry on by themselves."""
+        await asyncio.sleep(2)
+        while not self.shutting_down:
+            for account in self.accounts.values():
+                if (account.resume_mode and not self.login_only and not account.lock.locked()
+                        and (not account.page or account.page.is_closed()) and chrome_listening(account.id)):
+                    await account.reattach()
+            await asyncio.sleep(REATTACH_SECONDS)
 
     def browser_disconnected(self, browser):
         if self.attached_browser is not browser:
@@ -1923,6 +1981,7 @@ def main():
         if not args.no_browser:
             asyncio.get_running_loop().call_later(1, webbrowser.open, url)
         app['notifier_keepalive'] = asyncio.create_task(keep_notifier())
+        app['reattach'] = asyncio.create_task(manager.reattach_loop())
     async def keep_notifier():
         # Restart the Discord notifier/bot if it exited (e.g. an old build quit on version change).
         while not manager.shutting_down:

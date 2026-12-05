@@ -39,6 +39,7 @@
 | T-012 | 設計B 角色放寬為可受指派開發 | 製作A | 完成 | — | H-019 |
 | T-025 | Discord Bot 手機遙控（重新查看／開始／停止／離箱） | 製作A | 進行中 | — | H-068 |
 | T-026 | Discord 遙控訊息與設定對話框的介面規格 | 設計B | 待審 | T-025 | H-071 |
+| T-027 | Discord Bot 手機遙控設定教學（給分享對象） | 寫手C | 待辦 | T-025 | H-077 |
 
 狀態：`待辦` / `進行中` / `待審` / `完成` / `阻塞`
 
@@ -1306,4 +1307,65 @@
 - 需要對方做什麼：
   - 人類：決定 commit／打包 1.5.54 的時機。
 - 狀態：待審
+
+### H-076 ｜ 2026-12-05 15:40 ｜ 寄件：製作A → 收件：人類
+- 類型：交付
+- 任務：T-025
+- 內容：
+  - 依本人指示，commit 321f8db 推送 feature/T-021 後打包 1.5.54 分享版（build_exe.py --share，venv Python）。
+  - 輸出：桌面 kuji-desk\build-1.5.54\KujiDesk-share-v1.5.54\KujiDesk.exe，58,646,370 bytes，SHA-256 c107fea5bbe1c5f6e858216ebb154e6c8a3f6bbf05ec23556035949e2af1374a。
+  - 核對：PYZ 內含 discord_bot，warn 檔無 discord_bot 缺漏。
+  - 套用（本人指示「Switch now」，A、B 排隊中、C 監看中）：同 H-074 程序，Chrome 與分頁保留；新增捷徑「一番賞助手 v1.5.54 手機遙控版」並啟動，服務回報 1.5.54。A、B 重新查看：換版前皆前方 9 人，接續當下皆讀到 10 人，約一分鐘後 A 9 人、B 8 人，隊伍持續前進；C 以已存設定開始監看（基準 BOX-01296）。1.5.53 通知程序自行結束，1.5.54 通知程序接手，Bot 已連線。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在手機確認標題已無 🎛️。
+- 狀態：完成
+
+### H-077 ｜ 2026-12-05 15:50 ｜ 寄件：製作A → 收件：人類、寫手C
+- 類型：指派
+- 任務：T-025（製作A）、T-027（寫手C）
+- 內容：
+  - 本人詢問分享給別人時是否要自己建 Bot。結論：是，每人一隻。共用權杖等於交出 Bot 控制權；同一權杖兩台電腦同時連線會搶同一個點擊，互相回「沒有權限」。分享包不含任何人的權杖或頻道設定（都在 Runtime）。
+  - 本人同意兩項減輕負擔的做法：
+    1. T-025（製作A，已完成程式、未打包）：Discord 設定的遙控區新增「🔗 產生邀請網址」。由權杖第一段解出 Bot ID（現行 Discord 應用程式的 Bot ID 即應用程式 ID），組出 `https://discord.com/oauth2/authorize?client_id=<ID>&scope=bot&permissions=3072`，複製到剪貼簿並開瀏覽器。權杖格式不對就提示，不送出任何請求。視窗高 950。版本 1.5.55。新增 1 項測試（結果見 H-078）。
+    2. T-027（寫手C）：寫給分享對象的設定教學 /content/T-027-discord-bot-setup.md。內容見下方 prompt。
+  - 教學需涵蓋本人實際卡住的點：OAuth2 頁的「公開用戶端」不用改；「需要 OAuth2 代碼授權」在 Bot 頁、要關閉；邀請網址要用電腦瀏覽器開；沒有「管理伺服器」權限時選單看不到伺服器。
+- 改動檔案：source/discord_bot.py、source/native_ui.py、source/manager.py、source/test_discord_bot.py、SOURCE-SHA256.json、CHANGELOG.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行測試；決定 commit／打包 1.5.55；教學截圖由你提供或之後再補。
+  - 寫手C：執行 T-027。
+- 狀態：進行中
+
+### H-078 ｜ 2026-12-05 16:05 ｜ 寄件：製作A → 收件：人類
+- 類型：狀態更新
+- 任務：T-025
+- 內容：
+  - 本人回報（1.5.54 實站）：輸入 /遙控 後頻道出現兩則控制訊息。
+  - 根因：summon 先把 message_id 清空再 POST；POST 進行中，通知程序每秒一次的 update_status 看到 message_id 為空也 POST，結果新貼兩則，只追蹤其中一則，另一則成為孤兒。
+  - 修正：DiscordBot 加 publish_lock；update_status 與 summon 全程持鎖，控制訊息同一時間只會有一個貼出或編輯。新增回歸測試（summon 與兩次 update_status 同時跑，只允許 1 次 POST、1 次 DELETE）。
+  - 已出現的那則多餘訊息程式不會追蹤，需本人手動刪除（伺服器擁有者可刪 Bot 訊息）。
+  - 併入 1.5.55（未打包）。SOURCE-SHA256.json 已重算。經本人同意執行：Discord 18/18（含 H-077 邀請網址與本則回歸）、Windows 全套 133/133 通過，只代表離線通過。
+- 改動檔案：source/discord_bot.py、source/test_discord_bot.py、SOURCE-SHA256.json、CHANGELOG.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定 commit／打包並換上 1.5.55；手動刪除多出的那則控制訊息。
+- 狀態：待審
+
+### H-079 ｜ 2026-12-05 16:30 ｜ 寄件：製作A → 收件：人類、寫手C
+- 類型：狀態更新
+- 任務：T-025（後續）
+- 內容：
+  - 本人要求「預設都是開始監看，不自動暫停，暫停只有我手動」。列出自動停止來源後，本人勾選四項全部修改：
+    1. 重開／換版：Account 新增 resume_mode（'watch'／'queue'），由日誌 phase 推得並寫入日誌 resume 欄。Manager.reattach_loop 每 30 秒檢查：帳號要接續、沒有分頁、Chrome 偵錯埠有在聽（plain_chrome.chrome_listening，只探測不啟動）才呼叫 Account.reattach：open（接管既有分頁、不導覽）→ inspect_current（只讀）→ 原本監看且回到 idle 才 start。stop、reset、任何成功的 open 清除 resume_mode。失敗同一原因只記一次事件。登入模式不接續。
+    2. Chrome CDP 斷線：on_browser_disconnected 依當下 phase 記下 resume_mode，由上述迴圈接回。Chrome 被關掉不會自動開。
+    3. Cloudflare：通知後的觀察不再限 60×5 秒，持續到驗證消失、本人操作或服務關閉；接續失敗在鎖外等 60 秒再試（不擋本人按鈕）。仍不點任何東西；輪到／訂單頁照舊不建立觀察。
+    4. 售完：validate_config 的 autoResumeSoldOut 固定 True，manager 不再讀此設定，主視窗移除勾選項（其餘兩個勾選上移一列）。test_manager 原「respects_switch」改為「ignores_old_switch」。
+  - 本人另要求移除主視窗上方「設定／工具」選單列：所有項目都已有按鈕（DC 設定、儲存、執行紀錄、開關服務、重啟服務），F5 綁定保留。
+  - 新增 source/test_auto_resume.py（9 項）；更新 source/使用說明.md。SOURCE-SHA256.json 已重算（50 檔）。併入 1.5.55，未打包。
+  - 經本人同意執行：test_auto_resume 9/9 通過；但全套第一次在 300 秒逾時卡住（已停止，無殘留程序）。原因：test_cloudflare_reload 的 detect() 會等 Cloudflare 觀察任務自己結束，觀察不再限時後，驗證一直不消失的測試就永遠等下去（程式行為符合本次需求，是測試假設過時）。改為 detect() 先讓任務跑到穩定、仍未結束就取消。重跑（每次限 120 秒）：Cloudflare＋自動接續 20/20、Windows 全套 142/142 通過（13 秒），只代表離線通過。
+  - 仍會自動停止、本輪未改（需本人決定）：列表連續 1 小時讀不到任何箱子；列表內容無法辨識（「未讀到箱子…監看已停止」）。
+- 改動檔案：source/manager.py、source/plain_chrome.py、source/native_ui.py、source/test_manager.py、source/test_cloudflare_reload.py、source/test_auto_resume.py（新）、source/使用說明.md、SOURCE-SHA256.json、CHANGELOG.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定上述兩項是否也改；決定 commit／打包 1.5.55。
+  - 寫手C：content/ui-strings.md 與 content/使用說明-改寫版.md 的「箱子售完後自動找新箱」勾選項已移除，下次改寫時同步。
+- 狀態：進行中
 

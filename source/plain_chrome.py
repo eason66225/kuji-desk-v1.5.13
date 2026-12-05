@@ -15,6 +15,14 @@ def chrome_executable():
     raise ValueError('找不到 Google Chrome，請先安裝。')
 
 
+def chrome_listening(ident):
+    """True when the account's dedicated Chrome is running (its debugging port answers). Never launches it."""
+    port = 19231 + 'ABC'.index(ident)
+    with socket.socket() as probe:
+        probe.settimeout(.5)
+        return probe.connect_ex(('127.0.0.1', port)) == 0
+
+
 async def connect_account_chrome(playwright, runtime, ident):
     if ident not in 'ABC' or len(ident) != 1:
         raise ValueError('帳號無效。')
