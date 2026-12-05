@@ -1,9 +1,10 @@
-# T-019 續接摘要
+# T-020 找箱API探查交付
 
-目標：切回帳號Chrome時從背景彈到前方。
-已完成：UI47使用windows_focus.py核對偵錯埠PID／Chrome程序／專用設定檔及唯一HWND，由Tk主執行緒直接還原／啟用並檢查前景；移除ASFW_ANY。
-驗證：4項經本人核准的離線測試全部通過（0.006秒）；唯讀找到A/B/C不同HWND；語法、打包與diff檢查完成。未真實執行置前。
-已套用GUI47，背景服務46、PID81996前後不變，三帳號opened。桌面有v1.5.47捷徑。
-下一步：本人在其他應用遮住Chrome／Chrome最小化時按切回驗收；若失敗查47提示，不把mock通過視為實機成功。無待執行程式任務，無服務重啟授權。
-Git：feature/T-019、PR #5，最新交付紀錄H-061；不合併main。不使用電腦操作技能。
-Python：C:/Users/eason/Documents/Codex/PrintLab/Runtime/kuji-manager/venv/Scripts/python.exe。
+目標：解析找箱API並提供獨立測試工具，不影響現有監看／隊伍。
+分支feature/T-020，PR以feature/T-019為base。
+完成：A正常選箱列表唯讀補查，DOM100箱、排序ASP.NET postback，SelectBox.js無網路呼叫；10秒觀察2筆HTML Fetch，沒有箱子列表JSON API證據。不能推論全站不存在API、不能宣稱速度更快。
+工具source/probe_box_api.py只讀已載入同源腳本／被動metadata，不fetch候選。已打包KujiBoxApiProbe-T020/KujiBoxApiProbe.exe及Inspect-A/B/C.cmd。
+驗證：py_compile、打包、diff通過，3項離線測試獲本人同意3/3通過。實機source版被動讀A列表已完成，EXE尚未另行執行。
+報告design/T-020-box-api-findings.md；根HANDOFF H-063。未改服務、未重啟／導航／離箱／排隊。
+後續：僅有新的候選證據時，先確認唯讀及箱號／庫存語意，再準備獨立對照；目前沒有可比較的JSON API。
+Python C:/Users/eason/Documents/Codex/PrintLab/Runtime/kuji-manager/venv/Scripts/python.exe。

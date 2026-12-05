@@ -1,5 +1,10 @@
 # Kuji Desk AI 接手摘要
 
+## 2026-12-05 T-020：找箱API獨立探查
+- 人類要求找箱API解析及獨立測試版；分支feature/T-020。A/B/C當時均詳情頁；已載入腳本確認順位／加入／退出API，沒有箱子列表API證據。登入列表GET被導回詳情，匿名GET403後停止；不能推論網站不存在列表API。
+- probe_box_api.py獨立被動工具已建置KujiBoxApiProbe-T020/KujiBoxApiProbe.exe及三帳號啟動檔，只抓同源腳本字面量與新回應metadata，不送候選接口、不更動目前助手。報告design/T-020-box-api-findings.md。
+- 本人提供A正常列表後完成補查：DOM有100箱、排序__doPostBack、SelectBox.js無網路呼叫，10秒被動看到2筆HTML列表Fetch，未找到列表JSON API。3項離線測試核准後3/3通過。未測速度、未導航／離箱／重啟服務，見H-063。
+
 ## 2026-12-04 UI v1.5.47（服務46）：切回應從背景彈出
 - 人類回報46切回仍不符預期；47移除只授予前景權限的ASFW_ANY，改在Tk主執行緒直接啟用已核對帳號的Chrome HWND，還原最小化並確認實際前景。不改服務。
 - 4項離線回歸經本人同意全通過（0.006秒）。唯讀實機查找A/B/C各取得唯一且不同的HWND／PID，未執行真實置前。GUI47已套用；服務46及PID81996未變，三帳號opened。實機置前待本人驗收，見根目錄HANDOFF H-061。
