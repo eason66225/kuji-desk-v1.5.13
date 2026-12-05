@@ -41,7 +41,7 @@ from account import Account
 
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡、ui_client.py 的 VERSION 與 native_ui.py 的 UI_VERSION。
-VERSION = '1.5.60'
+VERSION = '1.5.61'
 DISCORD_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'api_inventory':'查詢配率', 'reload':'重整頁面'}
 NOTIFIER_KEEPALIVE_SECONDS = 30
 REATTACH_SECONDS = 30          # Retry taking over a still-running account Chrome after a restart or drop.

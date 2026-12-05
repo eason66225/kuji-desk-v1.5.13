@@ -1,6 +1,6 @@
 # 版本整理
 
-## 未發布 · 程式結構整理
+## v1.5.61 · 2026-12-06 · 程式結構整理
 
 - 內部重構，功能和畫面都沒有改：manager.py 拆成 kuji_site.py、account.py 與 account_*.py；主視窗的服務連線移到 ui_client.py。
 - 刪除重複和不再使用的 import。

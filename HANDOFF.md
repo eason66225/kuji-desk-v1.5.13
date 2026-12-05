@@ -1642,3 +1642,20 @@
 - 需要對方做什麼：
   - 人類：檢視文件；決定是否 commit 推送（含 H-096 的刪除）。
 - 狀態：待審
+
+### H-098 ｜ 2026-12-06 00:50 ｜ 寄件：製作A → 收件：人類
+- 類型：交付＋換版
+- 任務：T-027／T-028
+- 內容：
+  - 依本人「可以換版讓我測試功能」，升版為 1.5.61，三處都已修改：manager.VERSION、ui_client.VERSION、native_ui.UI_VERSION。CHANGELOG 的「未發布」改為 v1.5.61；README、ARCHITECTURE、AGENTS、AI_CONTEXT 的版本也一併更新。SOURCE-SHA256.json 已重算。
+  - 打包：把 source 複製到桌面 kuji-desk\build-1.5.61\source，56 個檔案的雜湊都與 SOURCE-SHA256.json 相符；用 venv 執行 build_exe.py --share。產出 kuji-desk\build-1.5.61\KujiDesk-share-v1.5.61\KujiDesk.exe，58,664,871 bytes，SHA-256 0ea3c72b38b3aa3c45c56f3db19b2dc4127647d0ef8950ca9ebcc83352823e4a。--self-test 結果為 ok=true（Playwright 驅動、web 資源、Tk、Discord 設定視窗）。
+  - 換版前第一次唯讀檢查：A 正在離箱（leaving），所以沒有換。打包完成後再查：A、B 監看中，C 排隊中、前方 11 人，沒有開箱、送出、輪到或離箱中的帳號。
+  - 換版：腳本在停服務前最後一刻再核對一次，結果安全，於是經 API shutdown 停掉 1.5.60；結束舊主視窗（PID 14812 整個程序樹）；Chrome 的 19231～19233 三個埠保留。新增捷徑「一番賞助手 v1.5.61 結構整理版」（--runtime KujiDesk-T019）並啟動。
+  - 結果：服務回報 1.5.61。三個帳號自動接回：A、B 監看中，C 排隊中、前方 11 人，和換版前一致。舊的通知程序自行結束；新的 1.5.61 通知程序約 30 秒內由服務補上，Bot 已連線（bot_connected=true）。
+  - 另一個舊 Runtime（KujiDesk）的 1.5.36 通知程序（PID 16700、60056）不屬於本次換版，沒有動它。
+  - 未實站驗證：拆分後各流程在實站上的實際行為，包括找到新箱後排隊、離箱、Cloudflare、配率、Discord 各按鈕。
+  - 1.5.61 的升版改動尚未 commit。
+- 改動檔案：source/manager.py、source/ui_client.py、source/native_ui.py、CHANGELOG.md、README.md、AGENTS.md、source/ARCHITECTURE.md、source/AI_CONTEXT.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：實測 1.5.61；有問題直接回報。決定是否 commit 推送升版。
+- 狀態：完成（待本人實測）
