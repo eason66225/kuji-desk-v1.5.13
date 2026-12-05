@@ -229,7 +229,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         a = self.a
         a.manager.playwright = Mock()
         connect, browser, context, page = self.fake_account_chrome()
-        with patch('manager.connect_account_chrome', connect):
+        with patch('account.connect_account_chrome', connect):
             await a.open(CONFIG)
         connect.assert_awaited_once_with(a.manager.playwright, a.manager.runtime, a.id)
         self.assertIs(a.page, page)
@@ -541,7 +541,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         ticks=iter([0,3601])
         async def no_wait(awaitable,timeout):
             awaitable.close();raise TimeoutError()
-        with patch('manager.time.monotonic',side_effect=lambda:next(ticks,3601)), patch('manager.asyncio.wait_for',side_effect=no_wait):
+        with patch('account.time.monotonic',side_effect=lambda:next(ticks,3601)), patch('manager.asyncio.wait_for',side_effect=no_wait):
             await a.hunt()
         self.assertEqual(a.phase,'idle')
         self.assertIn('1小時',a.note)
@@ -632,7 +632,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         a.start = AsyncMock()
         headers = {'Host':'127.0.0.1:18766', 'Authorization':'Bearer '+self.m.token}
         async with TestClient(TestServer(create_app(self.m)), headers=headers) as client:
-            with patch('manager.connect_account_chrome', connect):
+            with patch('account.connect_account_chrome', connect):
                 response = await client.post('/api/action', json={'id':'A','action':'open'})
             self.assertEqual(response.status, 200)
             shown = (await response.json())['account']
@@ -687,7 +687,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         other=Mock(count=AsyncMock(return_value=0))
         a.page=Mock(url='https://on-line.1kuji.com/Form/Product/ProductDetail.aspx?pid=p',
                     locator=Mock(side_effect=lambda selector:body if selector=='body' else other),reload=AsyncMock(return_value=None))
-        with patch('manager.random.uniform',return_value=8) as jitter, patch('manager.asyncio.sleep',new_callable=AsyncMock) as sleep:
+        with patch('account.random.uniform',return_value=8) as jitter, patch('manager.asyncio.sleep',new_callable=AsyncMock) as sleep:
             await a.wait_temporary_page(entry_only=True)
         self.assertEqual(a.page.reload.await_count,101)
         jitter.assert_called_with(7,9)

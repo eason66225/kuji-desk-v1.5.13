@@ -26,8 +26,15 @@ GUI、服務、通知程序可來自不同版本的 EXE，彼此有各自生命�
 | 檔案 | 責任與主要入口 |
 | --- | --- |
 | desktop.py | EXE 入口；一般模式開 GUI，--server 開服務，--notifier 開通知程序 |
-| native_ui.py | Tk 卡片、設定、歷史、非模態驗證提示；Client 呼叫本機 API |
-| manager.py | Manager 共用連線／鎖；Account 開頁、監看、進箱、隊伍同步、離箱與接續 |
+| native_ui.py | Tk 卡片、設定、歷史、非模態驗證提示 |
+| ui_client.py | Client：主視窗呼叫本機 API、啟動與停止服務；VERSION（服務相容版本） |
+| manager.py | Manager 共用連線／鎖、本機 HTTP API（create_app）、服務入口 main；轉出舊名稱供相容 |
+| kuji_site.py | 網站網址與常數、頁面內 JS、選箱頁解析（parse_boxes、select_box）、設定驗證 |
+| account.py | Account 狀態、事件、開頁與接回 Chrome、開始／停止、監看新箱；由下列四組合成 |
+| account_cloudflare.py | Cloudflare 偵測、暫停、自動重整一次、通過後接續、重整許可 |
+| account_queue.py | 入場限制頁、入場分頁、進箱排隊、等待人數查詢、隊伍觀察 |
+| account_inventory.py | 選箱列表與箱子明細、配率查詢、售完或付款逾時後接續 |
+| account_requeue.py | 輪到後取消購買頁、退出入口、離箱與重排 |
 | details.py | READ_DETAIL 讀可見 DOM；解析個人順位、籤數與各賞，區分個人與總等待數 |
 | cloudflare_pause.py | 辨識明確真人驗證文字或 challenge 回應，交由本人處理 |
 | notifications.py | 獨立輪詢狀態、DC 傳送、事件去重、15 秒一般異常穩定判定 |

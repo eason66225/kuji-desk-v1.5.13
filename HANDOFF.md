@@ -1536,3 +1536,75 @@
 - 需要對方做什麼：
   - 人類：在手機與電腦確認三張卡片是否等寬、面板是否會自動回到最下方；決定 commit（1.5.56～1.5.60）。
 - 狀態：完成（待本人實看）
+
+### H-091 ｜ 2026-12-05 22:30 ｜ 寄件：製作A → 收件：人類
+- 類型：重構
+- 任務：T-027（拆分瘦身）
+- 內容：
+  - 依本人「拆開並瘦身，在這之前確認 git 上有備份」：先 commit cee7b11（1.5.56～1.5.60）並推送 feature/T-021，之後才開始拆分。
+  - 只搬位置、不改行為。用腳本逐字搬移原始碼，再用 AST 比對 113 個函式、類別與常數，結果和拆分前完全相同（唯一的改動是 parse_boxes 改寫成 kuji_site.parse_boxes，讓測試只需 patch 一個位置）。
+  - manager.py 從 2071 行減為 329 行（Manager、本機 API、main）；新增 kuji_site.py（網址、常數、選箱解析，143 行）。Account 拆成 account.py（主體 547 行）加四組：account_cloudflare.py 149、account_queue.py 527、account_inventory.py 202、account_requeue.py 229，最後仍合成同一個 Account。
+  - native_ui.py 的 Client 移到 ui_client.py（96 行）；native_ui.py 減為 859 行。VERSION 一併移到 ui_client.py，native_ui 從那裡匯入，所以之後升版要改 manager.py 的 VERSION、ui_client.py 的 VERSION、native_ui.py 的 UI_VERSION 三處。
+  - 瘦身：刪除重複和不再使用的 import（manager.py 的 aiohttp 重複、subprocess、html、re 等；native_ui.py 改由 ui_client 使用的七個 import）。
+  - manager.py 仍轉出舊名稱，所以 native_ui.py、desktop.py、build_exe.py 和研究工具的 import 不用改。
+  - 測試：只修改 patch 的位置（manager.parse_boxes → kuji_site、manager.connect_account_chrome → account、manager.random／manager.time → account.random／account.time），共 11 處，測試內容不變。
+  - 驗證：py_compile 全部通過；用 venv Python 匯入 manager、native_ui、ui_client、account，MRO 與舊名稱都正確。**離線全套測試尚未執行**（要先取得本人同意）。
+  - 沒有打包、沒有換版；目前跑的 1.5.60 EXE 不受影響。source/ARCHITECTURE.md 的模組表已更新，SOURCE-SHA256.json 已重算（57 個檔案）。未 commit。
+  - 這輪沒拆 NativeUI 本體（約 780 行）。
+- 改動檔案：source/manager.py、source/native_ui.py、新增 source/kuji_site.py、source/account.py、source/account_cloudflare.py、source/account_queue.py、source/account_inventory.py、source/account_requeue.py、source/ui_client.py；source/test_entry_tabs.py、source/test_manager.py、source/test_requeue_background.py；source/ARCHITECTURE.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行離線全套測試；通過後決定是否 commit 推送。
+- 狀態：待審
+
+### H-092 ｜ 2026-12-05 22:45 ｜ 寄件：製作A → 收件：人類
+- 類型：測試
+- 任務：T-027（拆分瘦身）
+- 內容：
+  - 依本人「跑全套測試」，用 venv Python 執行離線全套（unittest discover，限時 120 秒）。
+  - 第一次：157 項中 2 項失敗、1 項錯誤，原因相同：test_cloudflare_reload 與 test_auto_resume 直接讀 manager.CLOUDFLARE_RELOAD_CHECKS，而 H-091 的 manager.py 沒有轉出這個常數。這是轉出清單漏列，不是行為改變。
+  - 修正：manager.py 補轉出 CLOUDFLARE_RELOAD_CHECKS 與 CLOUDFLARE_WATCH_SECONDS。另外檢查所有檔案裡 manager.X 的用法，已沒有缺少的名稱。
+  - 第二次：Windows 全套 157/157 通過（14 秒），只代表離線通過，未做實站驗證。
+  - SOURCE-SHA256.json 已重算。未 commit、未打包、未換版。
+- 改動檔案：source/manager.py、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定是否 commit 推送 T-027。
+- 狀態：待審
+
+### H-093 ｜ 2026-12-05 23:20 ｜ 寄件：製作A → 收件：人類
+- 類型：測試／分析
+- 任務：T-028（屬性測試與不變量）
+- 內容：
+  - 依本人「先嘗試」（貼上的四項目標：快 100 倍、刪一半程式碼、錯誤轉屬性測試、證明不變量）。快 100 倍沒有指明對象，而且監看間隔是刻意配合網站限制，所以不做；刪一半不切實際，只列候選。主要完成後兩項。
+  - 新增 source/INVARIANTS.md：列出 14 條不變量、檢查方式與各自守護的歷史問題。
+  - 新增 source/test_properties.py：14 項測試，沒有新增依賴。窮舉的範圍是 reload_allowed 360 組、離箱 60 組、視窗 4 組；隨機的部分用固定種子，每項 400～2000 組。
+  - **找到反例 INV-A1b**：排隊中出現 Cloudflare 暫停，接著網站 WebSocket 送來 YourTurn，此時 reload_allowed() 為 True，Discord 可以對輪到頁按重整。這是從程式碼推導出來的，實站是否會發生還沒驗證。測試目前斷言的是錯誤的現狀；修正方式要等本人決定，程式行為未改。
+  - 可刪除候選約 166 行（約占主程式 4%）：Manager.browser_disconnected、log_inventory_response、三個研究工具。尚未刪除。
+  - **新測試尚未執行**（要先取得本人同意）。SOURCE-SHA256.json 已重算（59 個檔案）。未 commit。
+- 改動檔案：新增 source/INVARIANTS.md、source/test_properties.py；SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行 test_properties 與全套測試；決定 INV-A1b 的修正方式與候選是否刪除。
+- 狀態：待審
+
+### H-094 ｜ 2026-12-05 23:35 ｜ 寄件：製作A → 收件：人類
+- 類型：測試
+- 任務：T-028
+- 內容：
+  - 依本人「跑測試」，用 venv Python 執行（限時 120 秒）。
+  - test_properties 14/14 通過（0.6 秒）。其中反例測試通過，表示 INV-A1b 的錯誤路徑在離線環境中重現成功：Cloudflare 暫停中收到 YourTurn 後，reload_allowed() 為 True。
+  - Windows 全套 171/171 通過（14 秒），包含 T-027 拆分後的程式。只代表離線通過，未做實站驗證。
+  - 未 commit。程式行為未改。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定 INV-A1b 的修正方式、可刪除候選是否刪除，以及是否 commit 推送 T-027 與 T-028。
+- 狀態：待審
+
+### H-095 ｜ 2026-12-05 23:45 ｜ 寄件：製作A → 收件：人類
+- 類型：決定紀錄
+- 任務：T-028
+- 內容：
+  - 本人原本選「ready 一律不允許重整」，隨即改口「有無重新整理無關緊要」。因此 INV-A1b 不修，程式未改。
+  - source/INVARIANTS.md 補上這項決定；反例測試保留，作為行為紀錄。SOURCE-SHA256.json 已重算。
+- 改動檔案：source/INVARIANTS.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定可刪除候選是否刪除、是否 commit 推送 T-027 與 T-028。
+- 狀態：完成

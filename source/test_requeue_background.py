@@ -150,7 +150,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
         for stage in ('alert', 'detail', 'order'):
             with self.subTest(stage=stage):
                 products, dialog, yes, purchase, acknowledge = self.prepare_purchase_cancel(stage)
-                with patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+                with patch('kuji_site.parse_boxes', return_value=[{'id':'box'}]):
                     await self.account.leave_and_requeue(manual=True)
                 yes.click.assert_awaited_once()
                 self.account.start.assert_awaited_once()
@@ -210,7 +210,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
         exit_button.count.side_effect = [1, 0]  # The returned list no longer has an exit.
         exit_button.is_visible.return_value = True
         exit_button.click = AsyncMock(side_effect=AssertionError('Obscured exit must not be clicked'))
-        with patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+        with patch('kuji_site.parse_boxes', return_value=[{'id':'box'}]):
             await self.account.leave_and_requeue(manual=True)
         exit_button.click.assert_not_awaited()
         acknowledge.click.assert_awaited_once()
@@ -238,7 +238,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_known_turn_waits_for_turn_screen_instead_of_exit(self):
         exit_button, yes, purchase, acknowledge = self.prepare_known_turn_with_exit(ready_after=3)
-        with patch('manager.asyncio.sleep', new=AsyncMock()), patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+        with patch('manager.asyncio.sleep', new=AsyncMock()), patch('kuji_site.parse_boxes', return_value=[{'id':'box'}]):
             await self.account.leave_and_requeue(manual=True)
         exit_button.click.assert_not_awaited()
         purchase.click.assert_awaited_once()
@@ -272,7 +272,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
                 async def ok(**kwargs):
                     self.account.page.url = changed
                 acknowledge.click.side_effect = ok
-                with patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+                with patch('kuji_site.parse_boxes', return_value=[{'id':'box'}]):
                     if allowed:
                         await self.account.leave_and_requeue(manual=True)
                     else:
@@ -295,7 +295,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
                         page.url = ORIGIN+landing
                         raise PlaywrightTimeoutError('slow site')
                 page.wait_for_url.side_effect = slow
-                with patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+                with patch('kuji_site.parse_boxes', return_value=[{'id':'box'}]):
                     if returns:
                         await self.account.leave_and_requeue(manual=True)
                     else:
@@ -314,7 +314,7 @@ class BackgroundRequeueTests(unittest.IsolatedAsyncioTestCase):
                 raise PlaywrightError('頁面仍在載入')
             return await real()
         self.account.read_detail.side_effect = read
-        with patch('manager.asyncio.sleep', new=AsyncMock()), patch('manager.parse_boxes', return_value=[{'id':'box'}]):
+        with patch('manager.asyncio.sleep', new=AsyncMock()), patch('kuji_site.parse_boxes', return_value=[{'id':'box'}]):
             await self.account.leave_and_requeue(manual=True)
         self.assertGreaterEqual(len(calls), 3)
         yes.click.assert_awaited_once()

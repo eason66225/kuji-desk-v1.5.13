@@ -1,5 +1,10 @@
 # 版本整理
 
+## 未發布 · 程式結構整理
+
+- 內部重構，功能和畫面都沒有改：manager.py 拆成 kuji_site.py、account.py 與 account_*.py；主視窗的服務連線移到 ui_client.py。
+- 刪除重複和不再使用的 import。
+
 ## v1.5.60 · 2026-12-05
 
 - Discord 遙控三張帳號卡片改為一樣寬，不再因文字長短參差。

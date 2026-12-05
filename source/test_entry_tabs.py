@@ -155,7 +155,7 @@ class IndependentRefreshTests(unittest.IsolatedAsyncioTestCase):
                 if entered==5:all_entered.set()
                 await all_entered.wait()
             pages=[Mock(reload=AsyncMock(side_effect=reload)) for _ in range(5)]
-            with patch('manager.random.uniform',side_effect=[2.2,2.4,2.6,2.8,3]) as jitter, patch('manager.asyncio.sleep',side_effect=sleep):
+            with patch('account.random.uniform',side_effect=[2.2,2.4,2.6,2.8,3]) as jitter, patch('manager.asyncio.sleep',side_effect=sleep):
                 await asyncio.wait_for(asyncio.gather(*(a.navigate_entry_page(p) for p in pages)),timeout=1)
             self.assertEqual(delays,[2.2,2.4,2.6,2.8,3])
             self.assertEqual(entered,5)
