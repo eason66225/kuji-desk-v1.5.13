@@ -12,8 +12,8 @@ Windows 桌面工具。用一個主視窗管理最多三個一番賞帳號（A�
 
 | 範圍 | 版本 |
 |---|---|
-| 來源（`main`） | **v1.5.61**（v1.5.60 加上程式結構整理 T-027、T-028） |
-| GitHub 公開 Release | [v1.5.61](https://github.com/eason66225/kuji-desk-v1.5.13/releases/tag/v1.5.61)（v1.5.35～v1.5.60 只在本機打包，沒有個別發布） |
+| 來源（`main`） | **v1.5.63**（v1.5.61 加上自動重排條件 T-029） |
+| GitHub 公開 Release | [v1.5.63](https://github.com/eason66225/kuji-desk-v1.5.13/releases/tag/v1.5.63)（v1.5.35～v1.5.60、v1.5.62 只在本機打包，沒有個別發布） |
 | 根目錄 `KujiDesk.exe` | v1.5.13 原始保存檔，不是最新版 |
 
 各版改了什麼，請看 [CHANGELOG.md](CHANGELOG.md)。

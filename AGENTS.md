@@ -15,7 +15,7 @@
 | 目標 | Windows 桌面總控，管理最多三個本人已登入的 Chrome 設定檔，監看新滿箱並接續網站排隊 |
 | 型態 | **本機 Windows 桌面應用，非網頁應用、無雲端後端** |
 | 技術棧 | Python 3.13 / Tkinter / Playwright 1.65.2（CDP 接管既有 Chrome）/ aiohttp 3.14.5 / BeautifulSoup 4.15.0 |
-| 版本 | 來源 **1.5.61**（manager.VERSION＝ui_client.VERSION＝native_ui.UI_VERSION，三處一起改）；GitHub 公開 Release **1.5.61** |
+| 版本 | 來源 **1.5.63**（manager.VERSION＝ui_client.VERSION＝native_ui.UI_VERSION，三處一起改）；GitHub 公開 Release **1.5.63** |
 | 入口 | `source/desktop.py` |
 | 部署 | 本機執行 + GitHub Release 發布 EXE。**不使用任何雲端服務**（人類 2026-11-25 決定不採用 Vercel / Firebase） |
 | 專案負責人（人類） | eason66225 — 擁有最終決定權 |

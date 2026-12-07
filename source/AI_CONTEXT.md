@@ -1,7 +1,7 @@
 # Kuji Desk AI 接手摘要
 
 ## 2026-12-06 現況（優先於下方所有歷史段落）
-- 來源 v1.5.61（v1.5.60 加上下列重構），已合併到 main；GitHub 公開 Release 為 v1.5.61。換版與實站狀態以根目錄 HANDOFF.md 的最新紀錄為準，不要依本檔的歷史段落推測。
+- 來源 v1.5.63（v1.5.60 加上下列重構，以及 T-029 自動重排條件：指定賞歸零、前方人數上限、可調賞數查詢間隔），已合併到 main；GitHub 公開 Release 為 v1.5.63。換版與實站狀態以根目錄 HANDOFF.md 的最新紀錄為準，不要依本檔的歷史段落推測。
 - T-027：manager.py 拆成 kuji_site.py、account.py 與 account_cloudflare／queue／inventory／requeue.py；Client 移到 ui_client.py。模組表見 ARCHITECTURE.md。
 - T-028：INVARIANTS.md 加上 test_properties.py。已刪除未使用的 Manager.browser_disconnected、log_inventory_response 與三個研究工具。
 - 升版要同時改三處：manager.VERSION、ui_client.VERSION、native_ui.UI_VERSION。
