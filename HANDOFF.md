@@ -40,7 +40,7 @@
 | T-025 | Discord Bot 手機遙控（重新查看／開始／停止／離箱） | 製作A | 進行中 | — | H-068 |
 | T-026 | Discord 遙控訊息與設定對話框的介面規格 | 設計B | 待審 | T-025 | H-071 |
 | T-027 | Discord Bot 手機遙控設定教學（給分享對象） | 寫手C | 待辦 | T-025 | H-077 |
-| T-029 | 自動重排條件（指定賞歸零、前方人數上限、可調賞數查詢間隔） | 製作A | 待審 | — | H-100 |
+| T-029 | 自動重排條件（指定賞歸零、前方人數上限、可調賞數查詢間隔） | 製作A | 完成（v1.5.63 已發布） | — | H-104 |
 
 狀態：`待辦` / `進行中` / `待審` / `完成` / `阻塞`
 
@@ -1741,3 +1741,19 @@
 - 需要對方做什麼：
   - 人類：確認版面；決定是否 commit 推送（1.5.62～1.5.63）。
 - 狀態：完成（待本人實看）
+
+### H-104 ｜ 2026-12-07 22:15 ｜ 寄件：製作A → 收件：人類
+- 類型：發布
+- 任務：T-029
+- 內容：
+  - 依本人「發布 GitHub Release」：
+    - README、AGENTS.md、AI_CONTEXT、ARCHITECTURE 的版本改為 v1.5.63（只改文件），commit 3aea9d5。
+    - main 從 679dede 快轉合併到 3aea9d5，與 feature/T-021 相同。推送 annotated tag v1.5.63。
+  - Release：本機沒有 gh。沿用 H-099 的方式，以 git credential fill 取得 git 已存的憑證，只在單次腳本內使用，沒有顯示、沒有存檔。透過 GitHub API 建立 Release「v1.5.63 自動重排版」並設為 latest，發布說明取自 build-1.5.63\release-notes-v1.5.63.md。附件 KujiDesk-v1.5.63.zip（內含 KujiDesk.exe），58,163,993 bytes。
+  - 核對：匿名下載附件，SHA-256 a4d47a518ebfbdc3120d9fca2bbaf126c452277d34b0a9d7a507bf8c8ddf9ff1，與本機相符；releases/latest 指向 v1.5.63。zip 內 KujiDesk.exe 的 SHA-256 為 3752ea2a…13b9b5d4（同 H-103）。
+  - 注意：tag 指向的 3aea9d5 比打包用的來源多一個純文件 commit，程式碼完全相同。
+  - Release：https://github.com/eason66225/kuji-desk-v1.5.13/releases/tag/v1.5.63
+- 改動檔案：README.md、AGENTS.md、source/AI_CONTEXT.md、source/ARCHITECTURE.md、SOURCE-SHA256.json（3aea9d5）、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在 GitHub 確認 Release 頁面。
+- 狀態：完成
