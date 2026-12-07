@@ -147,6 +147,40 @@ class RequeueMixin:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
+    def request_auto_requeue(self, reason):
+        """Leave the queued box on the person's own rule (T-029): only while waiting, once per box.
+
+        Shares the follow-up slot with sold-out resume, so stop, shutdown and self-heal treat it alike.
+        Never acts on a turn or the order page: leave_and_requeue(manual=False) refuses those.
+        """
+        if (self.phase != 'waiting' or not self.target or not self.matches_target()
+                or self.manager.shutting_down or self.queue_reason == 'SoldOut'):
+            return False
+        key = (self.config.get('pid'), self.target.get('id'))
+        if self.auto_requeue_attempt == key or (self.soldout_task and not self.soldout_task.done()):
+            return False
+        self.auto_requeue_attempt = key
+        self.event(f'自動重排條件成立：{reason}')
+        self.soldout_task = asyncio.create_task(self.run_auto_requeue(key, reason))
+        return True
+
+    async def run_auto_requeue(self, key, reason):
+        async with self.lock:
+            if (self.manager.shutting_down or self.phase != 'waiting'
+                    or key != (self.config.get('pid'), (self.target or {}).get('id'))):
+                self.event('自動重排取消：狀態已改變（可能已輪到或已離箱），未點任何按鈕。')
+                return
+            if not self.page or self.page.is_closed():
+                self.event('自動重排取消：Chrome 分頁已關閉。')
+                return
+            self.event(f'{reason}，自動離開本箱並返回列表監看')
+            try:
+                await self.leave_and_requeue()
+            except CloudflarePaused:
+                return
+            except Exception as error:
+                self.event('自動重排未完成：'+str(error)[:200])
+
     async def leave_and_requeue(self, manual=False):
         if self.phase in {'watching','opening','submitting','leaving'} or not self.page or self.page.is_closed():
             raise ValueError('請先停止監看，或等候正在送出的操作完成。')

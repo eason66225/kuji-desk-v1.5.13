@@ -6,7 +6,7 @@ from details import READ_DETAIL, parse_detail_html, parse_detail_text
 from playwright.async_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError
 from urllib.parse import parse_qs, urlparse
 import kuji_site
-from kuji_site import DETAIL_PATH, FETCH_BOX_HTML, LIST_PATH, list_url, now
+from kuji_site import DETAIL_PATH, FETCH_BOX_HTML, INVENTORY_SECONDS, LIST_PATH, list_url, now, prize_key
 
 
 class InventoryMixin:
@@ -93,7 +93,24 @@ class InventoryMixin:
                     and (not self.soldout_task or self.soldout_task.done())):
                 self.soldout_attempt = key
                 self.soldout_task = asyncio.create_task(self.resume_after_soldout(key))
+        elif self.target and self.matches_target():
+            gone = self.watched_prizes_gone()
+            if gone:
+                self.request_auto_requeue('、'.join(gone)+' 已抽完')
         return self.inventory
+
+    def watched_prizes_gone(self):
+        """Watched prizes this box's fresh stock shows at 0. A prize not listed never counts."""
+        wanted = self.config.get('requeuePrizes') or []
+        gone = []
+        for prize in (self.inventory or {}).get('prizes') or []:
+            key = prize_key(prize.get('label'))
+            if key in wanted and prize.get('remaining') == 0 and key not in gone:
+                gone.append(key)
+        return gone
+
+    def inventory_interval(self):
+        return self.config.get('inventorySeconds') or INVENTORY_SECONDS
 
     async def resume_after_soldout(self,key):
         async with self.lock:

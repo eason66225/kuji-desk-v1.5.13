@@ -40,6 +40,7 @@
 | T-025 | Discord Bot 手機遙控（重新查看／開始／停止／離箱） | 製作A | 進行中 | — | H-068 |
 | T-026 | Discord 遙控訊息與設定對話框的介面規格 | 設計B | 待審 | T-025 | H-071 |
 | T-027 | Discord Bot 手機遙控設定教學（給分享對象） | 寫手C | 待辦 | T-025 | H-077 |
+| T-029 | 自動重排條件（指定賞歸零、前方人數上限、可調賞數查詢間隔） | 製作A | 待審 | — | H-100 |
 
 狀態：`待辦` / `進行中` / `待審` / `完成` / `阻塞`
 
@@ -1676,3 +1677,67 @@
 - 需要對方做什麼：
   - 人類：在 GitHub 確認 Release 頁面；實測 1.5.61。
 - 狀態：完成
+
+### H-100 ｜ 2026-12-07 ｜ 寄件：製作A → 收件：人類
+- 類型：新功能
+- 任務：T-029
+- 內容：
+  - 依本人「選擇某些賞被抽走就自動重排（例如A賞數量為0就重新排隊）以及前方等待人數>多少人就重新排隊」。本人決定：全帳號共用、輸入賞名、賞數查詢間隔不寫死，由介面調整（最少 30 秒）。
+  - 設定（kuji_site.validate_requeue_rules，併入 validate_config）：requeuePrizes（「A,b、ラストワン」正規化為 A賞、B賞、ラストワン賞，不認得的名稱拒收）、requeueAhead（0–99999，空白＝不用）、inventorySeconds（30–1800，預設 180）。舊設定沒有這些欄位時用預設值，等於不啟用。
+  - 觸發：
+    - 賞：query_inventory_api 取得本箱最新庫存後，指定賞中有任一剩 0 就觸發；沒有列在庫存裡的賞不算。整箱 0 籤時仍由原本的售完流程處理。
+    - 人數：api_wait_count 取得個人順位後，前方人數 > 上限就觸發。只用網站順位介面的值，不用頁面文字。
+  - 執行（account_requeue.request_auto_requeue／run_auto_requeue）：只在 phase=waiting、而且是目前監看的同一箱時觸發；同一箱只觸發一次（auto_requeue_attempt，clear_queue_state 時清除）。沿用售完接續的 soldout_task 欄位，所以停止、關閉、自我修復都照原本方式處理。取得 lock 後會再確認一次狀態；如果此時已輪到或已離箱，就取消，不點任何按鈕。實際離箱用 leave_and_requeue(manual=False)，輪到或訂單頁一律拒絕。離箱後只挑比基準新的滿箱，不會回到剛離開的箱。
+  - 查詢間隔：排隊中背景查庫存（_api_poll_loop）與主視窗定時「更新全部籤數」都改用 inventorySeconds；排隊順位仍每 10 秒查一次。勾選項文字改為「依查詢間隔自動重新讀取全部籤數」。
+  - 介面：監看設定區第 5 列新增三個輸入欄；儲存時驗證，賞名會顯示為正規化後的結果，並存入 ui-settings.json。
+  - 測試：新增 source/test_auto_requeue_rules.py，共 12 項。本人同意後執行：test_auto_requeue_rules 12/12、Windows 全套 183/183 通過（19 秒），只代表離線通過。
+  - 版本 1.5.62（三處）；CHANGELOG、ARCHITECTURE 已更新；SOURCE-SHA256.json 已重算。未 commit、未打包、未換版。
+  - 未實站驗證：網站庫存 HTML 的賞名格式（目前以開頭的「A賞」等名稱比對）、離箱後重新找箱的實際流程。
+- 改動檔案：source/kuji_site.py、source/account.py、source/account_requeue.py、source/account_inventory.py、source/account_queue.py、source/native_ui.py、source/manager.py、source/ui_client.py、新增 source/test_auto_requeue_rules.py；source/ARCHITECTURE.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定是否打包換版。
+- 狀態：完成（見 H-101）
+
+### H-101 ｜ 2026-12-07 18:30 ｜ 寄件：製作A → 收件：人類
+- 類型：交付＋換版
+- 任務：T-029
+- 內容：
+  - 依本人「打包換版」。打包：把 source 複製到桌面 kuji-desk\build-1.5.62\source，57 個檔案的雜湊都與 SOURCE-SHA256.json 相符；用 venv 執行 build_exe.py --share。產出 kuji-desk\build-1.5.62\KujiDesk-share-v1.5.62\KujiDesk.exe，58,670,061 bytes，SHA-256 d7d2402cb65566ef7279a48e2d4b2a1a577ec99e82daa83fa1b31d13280862de。--self-test 結果為 ok=true。
+  - 換版前檢查：A、B、C 都在排隊中，前方分別是 41、18、53 人；沒有開箱、送出、輪到或離箱中的帳號。safe_shutdown 判定安全後，經 API 停掉 1.5.61，並結束舊主視窗（PID 41500 整個程序樹）。Chrome 三個埠保留。新增捷徑「一番賞助手 v1.5.62 自動重排版」並啟動。
+  - 結果：服務回報 1.5.62，三個帳號自動接回原本的隊伍：A 前方 41（BOX-01713）、B 前方 17（BOX-01712）、C 前方 53（BOX-01714）。C 接回時遇到 Cloudflare，自動重整一次後接續成功。新的通知程序由服務補上，Bot 已連線、沒有錯誤，沿用同一則控制訊息。
+  - 目前三個帳號的自動重排設定都是空的（requeuePrizes=[]、requeueAhead=None、inventorySeconds=180），在主視窗填好並按「儲存秒數／監看設定」後才會生效。
+  - 未實站驗證：賞歸零或前方人數超過上限時的實際自動離箱與重新找箱。
+  - 未 commit。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在主視窗設定條件並實測；決定是否 commit 推送。
+- 狀態：完成（待本人實測）
+
+### H-102 ｜ 2026-12-07 18:45 ｜ 寄件：製作A → 收件：人類
+- 類型：實測紀錄＋介面調整
+- 任務：T-029
+- 內容：
+  - 本人設定 D賞、前方上限 40、查詢間隔 60 秒。依服務事件紀錄，兩種條件都已在實站自動觸發：
+    - C：前方 50 人超過 40，點網站退出入口一次，約 4 秒確認回到列表，之後重新監看（基準 01714）。
+    - B：D賞已抽完，同樣離箱並重新監看。
+    - A：前方 37 人，沒有觸發，繼續排隊。
+  - 觀察：A 在 2 秒內出現三次「已查詢最新籤數」。原因是排隊中的背景查詢和主視窗的定時讀取各自查一次，本輪未改。
+  - 介面：依本人截圖「這可以上移嗎」，把三個自動重排輸入欄從設定區最下面一列，移到左側兩個勾選項下方的空位（row 2–3、column 0），設定區少一列。只改 native_ui.py 一行版面設定。py_compile 通過；新版面還沒實際看過、沒有打包。SOURCE-SHA256.json 已重算。未 commit。
+- 改動檔案：source/native_ui.py、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定是否打包換版，套用新版面。
+- 狀態：完成（見 H-103）
+
+### H-103 ｜ 2026-12-07 18:50 ｜ 寄件：製作A → 收件：人類
+- 類型：交付＋換版
+- 任務：T-029
+- 內容：
+  - 依本人「打包換版」，套用 H-102 的版面調整，版本升為 1.5.63（三處都改）。CHANGELOG 已更新，SOURCE-SHA256.json 已重算。
+  - 打包：57 個檔案的雜湊相符。產出 kuji-desk\build-1.5.63\KujiDesk-share-v1.5.63\KujiDesk.exe，58,669,908 bytes，SHA-256 3752ea2ab64a7733775b4f02d2f7432e6d6ee5db2d114534c0af715213b9b5d4。--self-test 結果為 ok=true。
+  - 換版：A 在排隊（前方 37 人），B、C 在監看等新箱；safe_shutdown 判定安全後停掉 1.5.62，並結束舊主視窗（PID 40460 整個程序樹）。新增捷徑「一番賞助手 v1.5.63 重排版面版」並啟動。
+  - 結果：服務回報 1.5.63。A 接回排隊，前方 36 人（BOX-01713）；B、C 繼續監看（基準 01714）。新通知程序 Bot 已連線、沒有錯誤。重排設定沿用 D賞、40、60。
+  - 新版面還沒經本人確認。未 commit。
+- 改動檔案：source/manager.py、source/ui_client.py、source/native_ui.py（版本號）、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：確認版面；決定是否 commit 推送（1.5.62～1.5.63）。
+- 狀態：完成（待本人實看）

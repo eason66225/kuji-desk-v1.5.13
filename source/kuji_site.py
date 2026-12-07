@@ -2,6 +2,7 @@
 import html
 import re
 import time
+import unicodedata
 from bs4 import BeautifulSoup
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -118,6 +119,54 @@ def select_box(boxes, baseline, count):
     return min(choices, key=lambda b:(b['waiting'] if b['waiting'] is not None else float('inf'), -b['seq'])) if choices else None
 
 
+PRIZE_LABEL = re.compile(r'(ラストワン賞|[A-Z]{1,8}賞|\d+賞)')
+INVENTORY_SECONDS = 180   # Default interval for reading prize stock while queued.
+
+
+def prize_key(label):
+    """Award name a site label starts with, e.g. 'A賞' for 'A賞' or 'Ａ賞 フィギュア'."""
+    match = PRIZE_LABEL.match(unicodedata.normalize('NFKC', str(label or '')).strip().upper())
+    return match[1] if match else None
+
+
+def parse_prize_labels(value):
+    """'A, b、ラストワン' -> ['A賞', 'B賞', 'ラストワン賞']. Unknown names are refused."""
+    items = value if isinstance(value, (list, tuple)) else re.split(r'[\s,，、/]+', str(value or ''))
+    labels = []
+    for item in items:
+        text = unicodedata.normalize('NFKC', str(item)).strip().upper()
+        if not text:
+            continue
+        if not text.endswith('賞'):
+            text += '賞'
+        if not PRIZE_LABEL.fullmatch(text):
+            raise ValueError(f'看不懂賞名「{item}」：請輸入像 A,B 或 ラストワン，用逗號分隔。')
+        if text not in labels:
+            labels.append(text)
+    if len(labels) > 20:
+        raise ValueError('指定的賞最多 20 個。')
+    return labels
+
+
+def validate_requeue_rules(data):
+    """The person's own auto-requeue rules (T-029): watched prizes, a queue limit, the stock interval."""
+    ahead = data.get('requeueAhead')
+    if ahead is None or str(ahead).strip() == '':
+        ahead = None
+    else:
+        if isinstance(ahead, bool) or not str(ahead).strip().isdigit() or not 0 <= int(str(ahead).strip()) <= 99999:
+            raise ValueError('前方人數上限需為 0–99999 的整數；留空代表不啟用。')
+        ahead = int(str(ahead).strip())
+    try:
+        seconds = int(float(data.get('inventorySeconds', INVENTORY_SECONDS)))
+    except (TypeError, ValueError):
+        raise ValueError('賞數查詢間隔需為 30–1800 秒。') from None
+    if not 30 <= seconds <= 1800:
+        raise ValueError('賞數查詢間隔需為 30–1800 秒。')
+    return {'requeuePrizes':parse_prize_labels(data.get('requeuePrizes')), 'requeueAhead':ahead,
+            'inventorySeconds':seconds}
+
+
 def validate_config(data):
     url, pid = entry_url(data.get('url', ''))
     count = int(data.get('count', 70))
@@ -126,7 +175,7 @@ def validate_config(data):
         raise ValueError('張數需為 1–1000，隨機間隔需為 2.2–300 秒且最短不大於最長。')
     return {'url':url, 'pid':pid, 'count':count, 'minSeconds':low, 'maxSeconds':high,
             'autoResumeSoldOut':True,   # Always on (T-025 follow-up): only the person pauses monitoring.
-            'entryRefresh':bool(data.get('entryRefresh', True))}
+            'entryRefresh':bool(data.get('entryRefresh', True)), **validate_requeue_rules(data)}
 
 
 class CloudflarePaused(ValueError):

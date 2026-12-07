@@ -12,7 +12,8 @@ from manager import entry_url, ORIGIN, LIST_PATH, DETAIL_PATH
 from windows_focus import find_account_window, activate_account_window, should_minimize, minimize_account_window, foreground_window
 
 from ui_client import Client, VERSION
-UI_VERSION='1.5.61'
+from kuji_site import INVENTORY_SECONDS, validate_requeue_rules
+UI_VERSION='1.5.63'
 # Phases where stopping the service would interrupt a live website queue.
 LIVE_PHASES={'opening','submitting','waiting','ready','leaving'}
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
@@ -70,6 +71,8 @@ class NativeUI:
         self.count=tk.StringVar(value='70');self.low=tk.StringVar(value='2.2');self.high=tk.StringVar(value='4.5')
         self.entry_refresh=tk.BooleanVar(value=True)
         self.auto_refresh_inv=tk.BooleanVar(value=True)
+        self.requeue_prizes=tk.StringVar(value='');self.requeue_ahead=tk.StringVar(value='')
+        self.inventory_seconds=tk.StringVar(value=str(INVENTORY_SECONDS))
         self.last_auto_inv_time=time.time()
         self.load_settings()
         self.setup_styles();self.build()
@@ -156,11 +159,18 @@ class NativeUI:
         self.button(settings,'一起開始監看',lambda:self.batch('start'),bg=GREEN,fg=ON_ACCENT).grid(row=2,column=3,pady=(8,0))
         tk.Checkbutton(settings,text='啟用入場重新整理功能',variable=self.entry_refresh,bg=PANEL,fg=TEXT,
                        selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=0,column=0,sticky='w',pady=(4,0))
-        tk.Checkbutton(settings,text='每 3 分鐘自動重新讀取全部籤數',variable=self.auto_refresh_inv,bg=PANEL,fg=TEXT,
+        tk.Checkbutton(settings,text='依查詢間隔自動重新讀取全部籤數',variable=self.auto_refresh_inv,bg=PANEL,fg=TEXT,
                        selectcolor=BG,activebackground=PANEL,activeforeground=TEXT).grid(row=1,column=0,sticky='w',pady=(4,0))
         self.button(settings,'更新全部籤數',lambda:self.batch('api_inventory')).grid(
             row=3,column=1,columnspan=2,padx=8,pady=(4,0))
         self.button(settings,'儲存秒數／監看設定',self.save_settings).grid(row=3,column=3,sticky='e',pady=(4,0))
+        rules=tk.Frame(settings,bg=PANEL);rules.grid(row=2,column=0,rowspan=2,sticky='sw',pady=(8,0))  # Left of the buttons, under the checkboxes.
+        for col,(label,var,width) in enumerate([('賞抽完就重排（例 A,B；空白＝不用）',self.requeue_prizes,16),
+                                                ('前方超過幾人重排（空白＝不用）',self.requeue_ahead,8),
+                                                ('賞數查詢間隔（秒，30–1800）',self.inventory_seconds,8)]):
+            self.label(rules,label,size=10,color=MUTED).grid(row=0,column=col,sticky='w',padx=5)
+            tk.Entry(rules,textvariable=var,width=width,bg='#101720',fg=TEXT,insertbackground=TEXT,
+                     relief='flat').grid(row=1,column=col,sticky='w',padx=5,ipady=7)
         cards=tk.Frame(self.root,bg=BG);cards.pack(fill='both',expand=True,padx=24,pady=(0,12))
         for col,ident in enumerate('ABC'):
             cards.columnconfigure(col,weight=1,uniform='card');cards.rowconfigure(0,weight=1)
@@ -215,6 +225,9 @@ class NativeUI:
                 if 'maxSeconds' in data: self.high.set(str(data['maxSeconds']))
                 if 'entryRefresh' in data: self.entry_refresh.set(bool(data['entryRefresh']))
                 if 'autoRefreshInventory' in data: self.auto_refresh_inv.set(bool(data['autoRefreshInventory']))
+                if 'requeuePrizes' in data: self.requeue_prizes.set(','.join(data['requeuePrizes'] or []))
+                if 'requeueAhead' in data: self.requeue_ahead.set('' if data['requeueAhead'] is None else str(data['requeueAhead']))
+                if 'inventorySeconds' in data: self.inventory_seconds.set(str(data['inventorySeconds']))
             except Exception:
                 pass
 
@@ -225,6 +238,8 @@ class NativeUI:
                 raise ValueError('隨機等待秒數必須大於 0。')
             if cfg['minSeconds'] > cfg['maxSeconds']:
                 raise ValueError('最短秒數不能大於最長秒數。')
+            cfg.update(validate_requeue_rules(cfg))
+            self.requeue_prizes.set(','.join(cfg['requeuePrizes']))
             settings_file = self.runtime / 'ui-settings.json'
             settings_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
             for ident,account in self.accounts.items() if apply else []:
@@ -248,7 +263,9 @@ class NativeUI:
         return {'url':ORIGIN,'count':int(self.count.get()),'minSeconds':float(self.low.get()),
                 'maxSeconds':float(self.high.get()),'autoResumeSoldOut':True,
                 'entryRefresh':self.entry_refresh.get(),
-                'autoRefreshInventory':self.auto_refresh_inv.get()}
+                'autoRefreshInventory':self.auto_refresh_inv.get(),
+                'requeuePrizes':self.requeue_prizes.get(),'requeueAhead':self.requeue_ahead.get().strip() or None,
+                'inventorySeconds':self.inventory_seconds.get().strip()}
 
     def discord_settings(self):
         from notifications import save_json, validate_webhook, spawn_notifier
@@ -508,7 +525,11 @@ class NativeUI:
     def poll(self):
         if self.closed:return
         now = time.time()
-        if self.auto_refresh_inv.get() and (now - self.last_auto_inv_time >= 180):
+        try:
+            every=max(30,int(float(self.inventory_seconds.get())))
+        except ValueError:
+            every=INVENTORY_SECONDS
+        if self.auto_refresh_inv.get() and (now - self.last_auto_inv_time >= every):
             self.last_auto_inv_time = now
             self.batch('api_inventory')
         self.submit('poll',lambda:self.client.call(timeout=3))

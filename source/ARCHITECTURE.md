@@ -52,7 +52,7 @@ flowchart LR
 | account.py | `Account`：狀態、事件與持久化，開啟與接回 Chrome，開始（同一時間只會有一個）／停止／重設，監看新箱（`hunt`）。由下面四組功能合成 |
 | account_cloudflare.py | `CloudflareMixin`：偵測驗證、暫停、自動重新整理一次、通過後接續；`reload_allowed`（決定能不能 F5） |
 | account_queue.py | `QueueMixin`：入場限制頁、五分頁入場、進箱排隊、查詢前方人數、觀察隊伍 |
-| account_inventory.py | `InventoryMixin`：讀選箱列表、箱子明細、配率；售完或付款逾時後接續 |
+| account_inventory.py | `InventoryMixin`：讀選箱列表、箱子明細、配率；售完、付款逾時或指定賞歸零後接續 |
 | account_requeue.py | `RequeueMixin`：輪到後走購入取消、退出入口、離箱後重新排隊 |
 | plain_chrome.py | 啟動或連接各帳號的專用 Chrome（`Runtime/profiles-plain-chrome/A～C`，CDP 埠 19231～19233） |
 | details.py | `READ_DETAIL` 讀取畫面上看得到的 DOM；解析自己的順位、籤數、各賞，並把「自己的順位」和「總等待人數」分開 |

@@ -262,6 +262,9 @@ class QueueMixin:
                 if changed:
                     self.event(f'前方還有 {ahead} 人')
                 self.persist()
+                limit = self.config.get('requeueAhead')
+                if limit is not None and ahead > limit:
+                    self.request_auto_requeue(f'前方 {ahead} 人，超過設定的 {limit} 人')
             return {'ahead':ahead}
         except CloudflarePaused:
             raise
@@ -388,7 +391,7 @@ class QueueMixin:
         self.event('排隊已單次提交，已交由背景監看並釋放提交流程')
 
     async def _api_poll_loop(self):
-        """Read queue JSON every 10 s and inventory HTML every 180 s through the logged-in page."""
+        """Read queue JSON every 10 s and inventory HTML every inventorySeconds (default 180) through the logged-in page."""
         POLL_INTERVAL = 10.0
         last_inv_api = 0.0
         while not self.cancel.is_set():
@@ -401,10 +404,10 @@ class QueueMixin:
                 if self.cancel.is_set():
                     return
 
-                # 2. Automatically refresh inventory via API every 3 minutes (180s)
+                # 2. Refresh inventory via API every inventorySeconds (set in the window, default 180)
                 # or immediately if not yet queried from API
                 now_mono = time.monotonic()
-                if last_inv_api == 0 or now_mono - last_inv_api >= 180:
+                if last_inv_api == 0 or now_mono - last_inv_api >= self.inventory_interval():
                     last_inv_api = now_mono
                     try:
                         await self.query_inventory_api()

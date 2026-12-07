@@ -35,6 +35,7 @@ class Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin):
         self.queue_no = None
         self.soldout_task = None
         self.soldout_attempt = None
+        self.auto_requeue_attempt = None   # (pid, box id) already left on the person's rule.
         self.queue_alert = False
         self.queue_reason = None
         self.soldout_acknowledged = False
@@ -372,6 +373,7 @@ class Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin):
         self.exit_available = self.refresh_available = False
         self.queue_alert, self.queue_reason = False, None
         self.soldout_attempt = None
+        self.auto_requeue_attempt = None
         self.metrics.pop('queueApiAt', None)
 
     async def inspect_current(self):
