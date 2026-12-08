@@ -48,7 +48,7 @@ function card(a) {
   });
   if (confirms[a.id]) buttons.push(el('button', { type: 'button', class: 'ghost', onclick: () => { delete confirms[a.id]; render(); } }, '取消'));
   buttons.push(el('button', { type: 'button', class: 'blue', onclick: () => odds(a.id) }, '配率'));
-  buttons.push(el('button', { type: 'button', class: 'ghost', onclick: () => screen(a.id) }, '看畫面'));
+  buttons.push(el('button', { type: 'button', class: 'ghost', onclick: () => toggleScreen(a.id) }, screens[a.id] ? '關畫面' : '看畫面'));
   const facts = el('div', { class: 'facts' },
     el('span', {}, `箱號 ${a.box || '—'}`),
     el('span', {}, `前方 ${a.queueAhead == null ? '—' : a.queueAhead + ' 人'}`),
@@ -121,10 +121,13 @@ async function odds(id) {
   await act(id, 'api_inventory');
 }
 
-async function screen(id) {
-  toast(`${id} 讀取畫面中…`);
+// auto: a background refresh. It stays silent and never reopens a view the person has closed.
+async function screen(id, auto) {
+  if (auto && !screens[id]) return;
+  if (!auto) toast(`${id} 讀取畫面中…`);
   try {
     const response = await fetch('/api/screen/' + id);
+    if (auto && !screens[id]) return;
     if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `HTTP ${response.status}`);
     if (screens[id]) URL.revokeObjectURL(screens[id]);
     challenge[id] = response.headers.get('X-Kuji-Challenge') === '1';
@@ -134,6 +137,15 @@ async function screen(id) {
   } catch (e) {
     toast(e.message, true);
   }
+}
+
+function toggleScreen(id) {
+  if (!screens[id]) return screen(id);
+  URL.revokeObjectURL(screens[id]);
+  delete screens[id];
+  delete challenge[id];   // also stops the auto-refresh for this account
+  toast('');
+  render();
 }
 
 async function tap(id, event, img) {
@@ -146,14 +158,14 @@ async function tap(id, event, img) {
   } catch (e) {
     toast(e.message, true);
   }
-  setTimeout(() => screen(id), 1500);
+  setTimeout(() => screen(id, true), 1500);
 }
 
 $('#refresh').addEventListener('click', refresh);
 // While a Cloudflare check is on screen, keep its screenshot fresh so the result of a tap shows up.
 setInterval(() => {
   if (document.hidden) return;
-  for (const id of Object.keys(challenge)) if (challenge[id] && screens[id]) screen(id);
+  for (const id of Object.keys(challenge)) if (challenge[id] && screens[id]) screen(id, true);
 }, 4000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 refresh();
