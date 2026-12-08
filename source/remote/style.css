@@ -27,4 +27,6 @@ button:disabled { opacity:.5; }
 .prizes td { padding:3px 4px; border-top:1px solid var(--line); }
 .prizes td:not(:first-child) { text-align:right; white-space:nowrap; }
 .screen { display:block; width:100%; margin-top:12px; border-radius:6px; border:1px solid var(--line); }
+.screen.tappable { border:2px solid var(--blue); cursor:crosshair; }
+.hint { margin:10px 0 0; font-size:14px; color:var(--B); }
 footer { color:var(--muted); font-size:12px; margin-top:8px; }

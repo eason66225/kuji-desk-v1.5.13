@@ -3,7 +3,8 @@
 A small separate process on 127.0.0.1:18767. `tailscale serve` publishes it to your own tailnet over
 HTTPS; nothing is opened to the internet. It never touches the running background service directly:
 it calls the same local API as the main window and the Discord bot, with the same small set of actions,
-and it can show a read-only screenshot of each account's Chrome page (never clicks anything).
+and it can show a screenshot of each account's Chrome page. The only click it ever sends is the person's
+own tap on that screenshot, and only while the page is a Cloudflare check (re-read right before clicking).
 
 Only requests that Tailscale marks with an allowed `Tailscale-User-Login` are served (default: the
 Tailscale account this computer is logged in with). Payment, verification and the turn page stay with you.
@@ -23,6 +24,8 @@ from urllib.parse import urlparse
 import aiohttp
 from aiohttp import web
 
+from cloudflare_pause import requires_cloudflare_verification
+
 PORT = 18767
 SERVICE = 'http://127.0.0.1:18766/api/'
 # Same set as the Discord remote (manager.DISCORD_ACTIONS); anything else is refused here.
@@ -32,6 +35,8 @@ CHROME_PORTS = {'A':19231, 'B':19232, 'C':19233}
 SITE = 'on-line.1kuji.com'
 BOX_PAGE = '/Form/Product/SelectBoxDetail.aspx'
 CONFIRM_SECONDS = 60
+TAP_GAP_SECONDS = 1.5   # one relayed tap at a time per account
+BODY_TEXT = "document.body ? document.body.innerText : ''"
 STATIC = Path(__file__).resolve().with_name('remote')
 FILES = {'/':('index.html', 'text/html'), '/app.js':('app.js', 'text/javascript'),
          '/style.css':('style.css', 'text/css')}
@@ -81,6 +86,7 @@ class RemotePanel:
         self.allowed = set(allowed)
         self.session = session
         self.confirms = {}   # account id -> (nonce, expires at)
+        self.last_tap = {}   # account id -> monotonic time of the last relayed tap
 
     async def service(self, path, data=None):
         auth = json.loads((self.runtime / 'panel-session.json').read_text(encoding='utf-8'))
@@ -144,20 +150,47 @@ class RemotePanel:
             reply['account'] = public_account(body['account'])
         return web.json_response(reply)
 
-    async def screen(self, request):
-        ident = request.match_info['ident']
-        if ident not in CHROME_PORTS:
-            raise web.HTTPNotFound()
+    async def account_url(self, ident):
         status, body = await self.service('state')
         accounts = (body.get('accounts') or []) if status == 200 else []
         if isinstance(accounts, dict):
             accounts = list(accounts.values())
-        url = next((a.get('url') for a in accounts if a.get('id') == ident), None)
+        return next((a.get('url') for a in accounts if a.get('id') == ident), None)
+
+    async def screen(self, request):
+        ident = request.match_info['ident']
+        if ident not in CHROME_PORTS:
+            raise web.HTTPNotFound()
+        url = await self.account_url(ident)
         try:
-            image = await asyncio.wait_for(capture(self.session, CHROME_PORTS[ident], url), timeout=12)
+            async with Tab(self.session, CHROME_PORTS[ident], url) as tab:
+                image, challenge = await asyncio.wait_for(tab.snapshot(), timeout=12)
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as e:
             return web.json_response({'error':f'{ident} 畫面讀取失敗：{str(e)[:120] or "逾時"}（Chrome 縮小時可能無法擷取）'}, status=502)
-        return web.Response(body=image, content_type='image/jpeg')
+        return web.Response(body=image, content_type='image/jpeg', headers={'X-Kuji-Challenge':'1' if challenge else '0'})
+
+    async def tap(self, request):
+        """The person's own tap on the screenshot, relayed as one click — only on a Cloudflare check page."""
+        data = await request.json()
+        ident = data.get('id')
+        try:
+            x, y = float(data.get('x')), float(data.get('y'))
+        except (TypeError, ValueError):
+            x = y = -1.0
+        if ident not in CHROME_PORTS or not (0 <= x <= 1 and 0 <= y <= 1):
+            return web.json_response({'error':'點擊位置無效。'}, status=400)
+        if time.monotonic() - self.last_tap.get(ident, 0) < TAP_GAP_SECONDS:
+            return web.json_response({'error':'點太快了，請等畫面更新後再點。'}, status=429)
+        self.last_tap[ident] = time.monotonic()
+        url = await self.account_url(ident)
+        try:
+            async with Tab(self.session, CHROME_PORTS[ident], url) as tab:
+                if not await tab.is_challenge():
+                    return web.json_response({'error':'這個畫面不是 Cloudflare 驗證，手機面板不會點擊。'}, status=409)
+                await tab.click(x, y)
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as e:
+            return web.json_response({'error':f'{ident} 點擊失敗：{str(e)[:120] or "逾時"}'}, status=502)
+        return web.json_response({'ok':True, 'message':f'{ident} 已點擊；畫面稍後更新。'})
 
     def app(self):
         app = web.Application(middlewares=[self.guard], client_max_size=64 * 1024)
@@ -166,6 +199,7 @@ class RemotePanel:
         app.router.add_get('/api/state', self.state)
         app.router.add_post('/api/action', self.action)
         app.router.add_get('/api/screen/{ident}', self.screen)
+        app.router.add_post('/api/tap', self.tap)
         return app
 
 
@@ -181,23 +215,54 @@ def pick_target(targets, url):
     return chosen
 
 
-async def capture(session, port, url):
-    """Read-only Page.captureScreenshot on the account's tab over local CDP. No clicks, no navigation."""
-    async with session.get(f'http://127.0.0.1:{port}/json/list', timeout=aiohttp.ClientTimeout(total=5)) as r:
-        targets = await r.json(content_type=None)
-    target = pick_target(targets, url)
-    async with session.ws_connect(target['webSocketDebuggerUrl'], max_msg_size=32 * 1024 * 1024) as ws:
-        await ws.send_json({'id':1, 'method':'Page.captureScreenshot',
-                            'params':{'format':'jpeg', 'quality':55, 'captureBeyondViewport':False}})
-        async for message in ws:
+class Tab:
+    """One short local CDP connection to an account's website tab. Reads the page and, only for the
+    person's tap on a Cloudflare check page, sends one mouse click. Never navigates or runs site scripts."""
+
+    def __init__(self, session, port, url):
+        self.session, self.port, self.url = session, port, url
+        self.ws, self.next_id = None, 0
+
+    async def __aenter__(self):
+        async with self.session.get(f'http://127.0.0.1:{self.port}/json/list', timeout=aiohttp.ClientTimeout(total=5)) as r:
+            target = pick_target(await r.json(content_type=None), self.url)
+        self.ws = await self.session.ws_connect(target['webSocketDebuggerUrl'], max_msg_size=32 * 1024 * 1024)
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.ws.close()
+
+    async def call(self, method, params=None):
+        self.next_id += 1
+        await self.ws.send_json({'id':self.next_id, 'method':method, 'params':params or {}})
+        async for message in self.ws:
             if message.type != aiohttp.WSMsgType.TEXT:
                 continue
             data = json.loads(message.data)
-            if data.get('id') == 1:
+            if data.get('id') == self.next_id:
                 if 'error' in data:
                     raise ValueError(data['error'].get('message', 'CDP error'))
-                return base64.b64decode(data['result']['data'])
-    raise ValueError('Chrome 沒有回傳畫面')
+                return data.get('result') or {}
+        raise ValueError('Chrome 連線已中斷')
+
+    async def is_challenge(self):
+        result = await self.call('Runtime.evaluate', {'expression':BODY_TEXT, 'returnByValue':True})
+        return requires_cloudflare_verification(str((result.get('result') or {}).get('value') or ''))
+
+    async def snapshot(self):
+        shot = await self.call('Page.captureScreenshot', {'format':'jpeg', 'quality':55, 'captureBeyondViewport':False})
+        return base64.b64decode(shot['data']), await self.is_challenge()
+
+    async def click(self, x, y):
+        """x, y are 0–1 fractions of the screenshot, which covers exactly the visible viewport."""
+        view = (await self.call('Page.getLayoutMetrics'))['cssVisualViewport']
+        px, py = round(x * view['clientWidth'], 1), round(y * view['clientHeight'], 1)
+        await self.call('Input.dispatchMouseEvent', {'type':'mouseMoved', 'x':px, 'y':py})
+        await asyncio.sleep(0.08)
+        for kind in ('mousePressed', 'mouseReleased'):
+            await self.call('Input.dispatchMouseEvent', {'type':kind, 'x':px, 'y':py, 'button':'left', 'clickCount':1})
+            await asyncio.sleep(0.06)
+        return px, py
 
 
 async def serve(runtime, allowed):

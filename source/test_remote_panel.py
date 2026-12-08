@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from aiohttp.test_utils import TestClient, TestServer
 
 import remote_panel
-from remote_panel import RemotePanel, pick_target, public_account, tailscale_owner
+from remote_panel import RemotePanel, Tab, pick_target, public_account, tailscale_owner
 
 OWNER = 'owner@github'
 BOX = 'https://on-line.1kuji.com/Form/Product/SelectBoxDetail.aspx?pid=p&lbdid=X'
@@ -92,6 +92,64 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         r = await self.post({'id':'A', 'action':'start'})
         self.assertEqual(r.status, 400)
         self.assertEqual((await r.json())['error'], '請先停止監看')
+
+    async def tap(self, data):
+        return await self.client.post('/api/tap', json=data, headers={'Tailscale-User-Login':OWNER, 'X-Kuji-Remote':'1'})
+
+    def fake_tab(self, challenge):
+        tab = Mock(is_challenge=AsyncMock(return_value=challenge), click=AsyncMock())
+        opened = Mock()
+        opened.return_value.__aenter__ = AsyncMock(return_value=tab)
+        opened.return_value.__aexit__ = AsyncMock(return_value=False)
+        return opened, tab
+
+    async def test_tap_clicks_only_on_a_cloudflare_check(self):
+        opened, tab = self.fake_tab(challenge=False)
+        with patch('remote_panel.Tab', opened):
+            r = await self.tap({'id':'A', 'x':0.5, 'y':0.4})
+        self.assertEqual(r.status, 409)
+        tab.click.assert_not_awaited()
+        opened, tab = self.fake_tab(challenge=True)
+        with patch('remote_panel.Tab', opened):
+            r = await self.tap({'id':'B', 'x':0.5, 'y':0.4})
+        self.assertEqual(r.status, 200)
+        tab.click.assert_awaited_once_with(0.5, 0.4)
+        self.assertEqual(opened.call_args.args[1:], (remote_panel.CHROME_PORTS['B'], BOX))
+
+    async def test_tap_rejects_bad_input_and_needs_header(self):
+        opened, tab = self.fake_tab(challenge=True)
+        with patch('remote_panel.Tab', opened):
+            for data in ({'id':'D', 'x':0.5, 'y':0.5}, {'id':'A', 'x':1.5, 'y':0.5}, {'id':'A', 'x':-0.1, 'y':0.5},
+                         {'id':'A', 'x':'a', 'y':0.5}, {'id':'A'}):
+                self.assertEqual((await self.tap(data)).status, 400, data)
+            no_header = await self.client.post('/api/tap', json={'id':'A', 'x':0.5, 'y':0.5}, headers=self.me())
+            self.assertEqual(no_header.status, 403)
+        opened.assert_not_called()
+
+    async def test_tap_is_rate_limited_per_account(self):
+        opened, tab = self.fake_tab(challenge=True)
+        with patch('remote_panel.Tab', opened):
+            self.assertEqual((await self.tap({'id':'A', 'x':0.5, 'y':0.5})).status, 200)
+            self.assertEqual((await self.tap({'id':'A', 'x':0.5, 'y':0.5})).status, 429)
+            self.assertEqual((await self.tap({'id':'B', 'x':0.5, 'y':0.5})).status, 200)
+        self.assertEqual(tab.click.await_count, 2)
+
+
+class TabClick(unittest.IsolatedAsyncioTestCase):
+    async def test_click_scales_to_the_visible_viewport(self):
+        tab = Tab(None, 19231, BOX)
+        tab.call = AsyncMock(side_effect=[{'cssVisualViewport':{'clientWidth':800, 'clientHeight':600}}, {}, {}, {}])
+        with patch('remote_panel.asyncio.sleep', AsyncMock()):
+            self.assertEqual(await tab.click(0.25, 0.5), (200.0, 300.0))
+        kinds = [c.args[1]['type'] for c in tab.call.await_args_list[1:]]
+        self.assertEqual(kinds, ['mouseMoved', 'mousePressed', 'mouseReleased'])
+        self.assertTrue(all(c.args[0] == 'Input.dispatchMouseEvent' for c in tab.call.await_args_list[1:]))
+
+    async def test_is_challenge_reads_page_text(self):
+        tab = Tab(None, 19231, BOX)
+        tab.call = AsyncMock(return_value={'result':{'value':'一般頁面'}})
+        self.assertFalse(await tab.is_challenge())
+        self.assertEqual(tab.call.await_args.args[0], 'Runtime.evaluate')
 
 
 class Helpers(unittest.TestCase):

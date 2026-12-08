@@ -1,5 +1,6 @@
 'use strict';
-// Tailscale phone panel (T-030). Same actions as the Discord remote; screenshots are read-only.
+// Tailscale phone panel (T-030). Same actions as the Discord remote. Screenshots are read-only, except that on a
+// Cloudflare check page the person's own tap on the image is relayed as one click (the server re-checks the page).
 const $ = (sel) => document.querySelector(sel);
 const BUTTONS = [
   ['canInspect', 'inspect', '查看', ''],
@@ -10,6 +11,7 @@ const BUTTONS = [
 ];
 const confirms = {};     // id -> nonce while a 離箱 confirmation is pending
 const screens = {};      // id -> object URL of the last screenshot
+const challenge = {};    // id -> the last screenshot was a Cloudflare check (tap to click)
 const prizesOpen = {};   // id -> show the odds table
 let busy = false;
 
@@ -64,7 +66,12 @@ function card(a) {
       el('td', {}, `${p.remaining ?? '—'}／${p.total ?? '—'}`),
       el('td', {}, Number.isInteger(p.remaining) && pool ? (p.remaining / pool * 100).toFixed(1) + '%' : '—')))));
   }
-  if (screens[a.id]) node.append(el('img', { class: 'screen', src: screens[a.id], alt: `${a.id} Chrome 畫面` }));
+  if (screens[a.id]) {
+    if (challenge[a.id]) node.append(el('p', { class: 'hint' }, 'Cloudflare 驗證畫面：點圖片上的驗證框，會在電腦的 Chrome 點同一個位置。'));
+    const img = el('img', { class: challenge[a.id] ? 'screen tappable' : 'screen', src: screens[a.id], alt: `${a.id} Chrome 畫面` });
+    if (challenge[a.id]) img.addEventListener('click', (event) => tap(a.id, event, img));
+    node.append(img);
+  }
   return node;
 }
 
@@ -120,15 +127,34 @@ async function screen(id) {
     const response = await fetch('/api/screen/' + id);
     if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `HTTP ${response.status}`);
     if (screens[id]) URL.revokeObjectURL(screens[id]);
+    challenge[id] = response.headers.get('X-Kuji-Challenge') === '1';
     screens[id] = URL.createObjectURL(await response.blob());
-    toast('');
+    toast(challenge[id] ? `${id} 正在 Cloudflare 驗證，可點圖片操作。` : '');
     render();
   } catch (e) {
     toast(e.message, true);
   }
 }
 
+async function tap(id, event, img) {
+  const box = img.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width;
+  const y = (event.clientY - box.top) / box.height;
+  try {
+    const reply = await api('tap', { id, x, y });
+    toast(reply.message);
+  } catch (e) {
+    toast(e.message, true);
+  }
+  setTimeout(() => screen(id), 1500);
+}
+
 $('#refresh').addEventListener('click', refresh);
+// While a Cloudflare check is on screen, keep its screenshot fresh so the result of a tap shows up.
+setInterval(() => {
+  if (document.hidden) return;
+  for (const id of Object.keys(challenge)) if (challenge[id] && screens[id]) screen(id);
+}, 4000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 refresh();
 setInterval(() => { if (!document.hidden && !busy) refresh(); }, 5000);

@@ -1776,3 +1776,21 @@
 - 需要對方做什麼：
   - 人類：同意後執行測試，並實際試用：啟動面板，再執行 tailscale serve --bg 18767，用 iPhone 開啟。決定採用 Tailscale 面板、Discord，或兩者並用。
 - 狀態：待審
+
+### H-106 ｜ 2026-12-08 11:20 ｜ 寄件：製作A → 收件：人類
+- 類型：實驗支線
+- 任務：T-030（Tailscale 手機面板：點 Cloudflare 驗證）
+- 內容：
+  - 依本人「我想要有一個畫面可以讓我按 cloudflare 的驗證」：手機面板的截圖在 Cloudflare 驗證頁可以直接點。
+  - remote_panel.py：原本的 capture() 改成 Tab（短暫的本機 CDP 連線）。新增 POST /api/tap {id, x, y}，x、y 是截圖上的 0～1 比例。
+  - 安全界線：
+    - 只轉送本人在手機上的點擊，程式不自動點、不辨識或解驗證題目。
+    - 點擊前重新讀取分頁文字（requires_cloudflare_verification），不是驗證頁就回 409、不點。
+    - 每帳號 1.5 秒一次（429）。仍要同一個 Tailscale 帳號，並帶 X-Kuji-Remote 標頭。
+  - 截圖回應加上 X-Kuji-Challenge 標頭。手機頁在驗證頁顯示藍框與提示，每 4 秒自動更新截圖，點擊後約 1.5 秒重新截圖。
+  - 測試新增 5 項（只點驗證頁、輸入檢查與標頭、頻率限制、座標換算、讀頁文字），共 16 項。TAILSCALE_PANEL.md 已補說明與風險。
+  - 驗證：py_compile 與 JS 語法檢查通過。**測試尚未執行；Turnstile 是否接受 CDP 點擊尚未實測**，可能被判定不是真人操作。
+- 改動檔案：source/remote_panel.py、source/remote/app.js、source/remote/index.html、source/remote/style.css、source/test_remote_panel.py、source/TAILSCALE_PANEL.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行測試；啟動面板並設定 tailscale serve，下次遇到驗證時用 iPhone 實際點點看。
+- 狀態：待審
