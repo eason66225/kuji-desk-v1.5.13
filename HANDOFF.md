@@ -1971,3 +1971,20 @@
 - 需要對方做什麼：
   - 人類：同意後執行測試，再決定是否換版到 1.5.65。
 - 狀態：待審
+
+### H-119 ｜ 2026-12-08 22:00 ｜ 寄件：製作A → 收件：人類
+- 類型：功能
+- 任務：T-034（手機面板即時畫面）
+- 內容：
+  - 依本人「TAIL 遠端查看的畫面我想用成即時響應」，在 feature/T-033-discord-and-panel 上接著做（仍是未發布的 1.5.65）。
+  - remote_panel.py：
+    - 新增 WebSocket `/api/live/{id}`。Tab.stream 對該分頁執行 Page.startScreencast（JPEG、品質 50、最大 800×1400）。每張畫面先送 screencastFrameAck，再轉給手機；每 3 秒讀一次頁面文字，送出 {challenge}。結束時送 Page.stopScreencast。
+    - 每個帳號同時只有一條串流，新的取代舊的；5 分鐘自動結束。
+    - guard 對 WebSocket 回應不再補標頭；CSP 加上 `connect-src 'self' wss://<host>`。
+  - remote/app.js：看畫面改用即時串流，同一個 img 元素持續更新，不會因為每 5 秒的狀態重整而閃爍。驗證頁一樣是藍框才能點，點擊仍走 /api/tap（伺服器會重新確認是驗證頁）。手機切到背景時關掉串流，回前景再接上。舊的定時截圖已移除，/api/screen 保留。
+  - 測試新增 4 項：串流要本人才能連、錯誤回報、新串流取代舊串流、每張畫面都有 ack 並轉送、驗證判斷、最後送出 stop、只用 screencast 相關指令、時間到會自動結束。只做了 py_compile 與 JS 語法檢查，**測試尚未執行**。
+  - 未實測：手機上的延遲與流暢度、Chrome 縮小時的行為、長時間串流對 CPU 的影響、Tailscale serve 轉送 WebSocket 是否正常。
+- 改動檔案：source/remote_panel.py、source/remote/app.js、source/test_remote_panel.py、source/TAILSCALE_PANEL.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行全套測試，再換版到 1.5.65 實測。
+- 狀態：待審

@@ -15,6 +15,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import shutil
@@ -38,6 +39,11 @@ BOX_PAGE = '/Form/Product/SelectBoxDetail.aspx'
 CONFIRM_SECONDS = 60
 TAP_GAP_SECONDS = 1.5   # one relayed tap at a time per account
 BODY_TEXT = "document.body ? document.body.innerText : ''"
+# T-034 live view: Chrome's own screencast, pushed to the phone over a WebSocket. Read-only; ends on its own
+# so a forgotten phone tab does not keep Chrome encoding frames during a long queue.
+LIVE_SECONDS = 300
+LIVE_CHECK_SECONDS = 3     # how often the stream re-reads whether the page is a Cloudflare check
+LIVE_FRAME = {'format':'jpeg', 'quality':50, 'maxWidth':800, 'maxHeight':1400, 'everyNthFrame':1}
 STATIC = Path(__file__).resolve().with_name('remote')
 FILES = {'/':('index.html', 'text/html'), '/app.js':('app.js', 'text/javascript'),
          '/style.css':('style.css', 'text/css'), '/sw.js':('sw.js', 'text/javascript'),
@@ -106,6 +112,7 @@ class RemotePanel:
         self.session = session
         self.confirms = {}   # account id -> (nonce, expires at)
         self.last_tap = {}   # account id -> monotonic time of the last relayed tap
+        self.lives = {}      # account id -> the one open live-view WebSocket
 
     async def service(self, path, data=None):
         auth = json.loads((self.runtime / 'panel-session.json').read_text(encoding='utf-8'))
@@ -126,8 +133,11 @@ class RemotePanel:
         if request.method != 'GET' and request.headers.get('X-Kuji-Remote') != '1':
             raise web.HTTPForbidden(text='請從手機面板操作。')
         response = await handler(request)
+        if isinstance(response, web.WebSocketResponse):
+            return response   # headers were sent when the socket opened
+        host = re.sub(r'[^A-Za-z0-9.:-]', '', request.host)
         response.headers.update({'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
-            'Referrer-Policy':'no-referrer', 'Content-Security-Policy':"default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'"})
+            'Referrer-Policy':'no-referrer', 'Content-Security-Policy':f"default-src 'self'; img-src 'self' blob:; connect-src 'self' wss://{host}; frame-ancestors 'none'"})
         return response
 
     async def static(self, request):
@@ -189,6 +199,36 @@ class RemotePanel:
             return web.json_response({'error':f'{ident} 畫面讀取失敗：{str(e)[:120] or "逾時"}（Chrome 縮小時可能無法擷取）'}, status=502)
         return web.Response(body=image, content_type='image/jpeg', headers={'X-Kuji-Challenge':'1' if challenge else '0'})
 
+    async def live(self, request):
+        """T-034: live view of one account's tab. Binary messages are JPEG frames, text messages are
+        {"challenge": bool} or {"end"/"error": text}. One stream per account; a new one replaces the old."""
+        ident = request.match_info['ident']
+        if ident not in CHROME_PORTS:
+            raise web.HTTPNotFound()
+        client = web.WebSocketResponse(heartbeat=20, max_msg_size=4096)
+        await client.prepare(request)
+        old = self.lives.get(ident)
+        self.lives[ident] = client
+        if old is not None and not old.closed:
+            await old.close()
+        reader = asyncio.create_task(drain(client))
+        try:
+            url = await self.account_url(ident)
+            async with Tab(self.session, CHROME_PORTS[ident], url) as tab:
+                if await tab.stream(client, LIVE_SECONDS):
+                    await client.send_json({'end':'即時畫面已播放 5 分鐘，自動暫停；按「看畫面」繼續。'})
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as e:
+            if not client.closed:
+                await client.send_json({'error':f'{ident} 即時畫面中斷：{str(e)[:120] or "逾時"}'})
+        except ConnectionResetError:
+            pass
+        finally:
+            reader.cancel()
+            if self.lives.get(ident) is client:
+                del self.lives[ident]
+            await client.close()
+        return client
+
     async def tap(self, request):
         """The person's own tap on the screenshot, relayed as one click — only on a Cloudflare check page."""
         data = await request.json()
@@ -219,8 +259,15 @@ class RemotePanel:
         app.router.add_get('/api/state', self.state)
         app.router.add_post('/api/action', self.action)
         app.router.add_get('/api/screen/{ident}', self.screen)
+        app.router.add_get('/api/live/{ident}', self.live)
         app.router.add_post('/api/tap', self.tap)
         return app
+
+
+async def drain(client):
+    """Read (and ignore) what the phone sends, so a closed socket is noticed."""
+    async for _ in client:
+        pass
 
 
 def pick_target(targets, url):
@@ -272,6 +319,52 @@ class Tab:
     async def snapshot(self):
         shot = await self.call('Page.captureScreenshot', {'format':'jpeg', 'quality':55, 'captureBeyondViewport':False})
         return base64.b64decode(shot['data']), await self.is_challenge()
+
+    async def stream(self, client, seconds, check=LIVE_CHECK_SECONDS):
+        """Forward screencast frames to `client` until it closes or `seconds` pass (returns True then).
+        Frames are acknowledged right away, or Chrome stops sending. Only Page.* screencast commands and a
+        read of the page text are sent; nothing on the page is changed."""
+        def send(method, params=None):
+            self.next_id += 1
+            return self.next_id, self.ws.send_json({'id':self.next_id, 'method':method, 'params':params or {}})
+        _, sent = send('Page.startScreencast', LIVE_FRAME)
+        await sent
+        deadline = time.monotonic() + seconds
+        next_check, check_id = 0.0, None
+        try:
+            while not client.closed:
+                now = time.monotonic()
+                if now >= deadline:
+                    return True
+                if check_id is None and now >= next_check:
+                    check_id, sent = send('Runtime.evaluate', {'expression':BODY_TEXT, 'returnByValue':True})
+                    await sent
+                try:
+                    message = await asyncio.wait_for(self.ws.receive(), timeout=1)
+                except TimeoutError:
+                    continue
+                if message.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                    raise ValueError('Chrome 連線已中斷')
+                if message.type != aiohttp.WSMsgType.TEXT:
+                    continue
+                data = json.loads(message.data)
+                if data.get('method') == 'Page.screencastFrame':
+                    frame = data['params']
+                    _, sent = send('Page.screencastFrameAck', {'sessionId':frame['sessionId']})
+                    await sent
+                    await client.send_bytes(base64.b64decode(frame['data']))
+                elif check_id is not None and data.get('id') == check_id:
+                    value = (((data.get('result') or {}).get('result') or {}).get('value')) or ''
+                    await client.send_json({'challenge':requires_cloudflare_verification(str(value))})
+                    check_id, next_check = None, time.monotonic() + check
+            return False
+        finally:
+            if not self.ws.closed:
+                _, sent = send('Page.stopScreencast')
+                try:
+                    await sent
+                except (aiohttp.ClientError, ConnectionResetError):
+                    pass
 
     async def click(self, x, y):
         """x, y are 0–1 fractions of the screenshot, which covers exactly the visible viewport."""

@@ -1,8 +1,11 @@
 """T-030: Tailscale phone panel. Offline only: the service and Tailscale are faked."""
+import asyncio
+import base64
 import json
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+import aiohttp
 from aiohttp.test_utils import TestClient, TestServer
 
 import remote_panel
@@ -148,6 +151,100 @@ class Panel(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.tap({'id':'A', 'x':0.5, 'y':0.5})).status, 429)
             self.assertEqual((await self.tap({'id':'B', 'x':0.5, 'y':0.5})).status, 200)
         self.assertEqual(tab.click.await_count, 2)
+
+    async def test_live_view_needs_the_owner_and_reports_errors(self):
+        with self.assertRaises(Exception):
+            await self.client.ws_connect('/api/live/A')
+        r = await self.client.get('/api/live/D', headers=self.me())
+        self.assertEqual(r.status, 404)
+        opened = Mock()
+        opened.return_value.__aenter__ = AsyncMock(side_effect=aiohttp.ClientError('refused'))
+        opened.return_value.__aexit__ = AsyncMock(return_value=False)
+        with patch('remote_panel.Tab', opened):
+            ws = await self.client.ws_connect('/api/live/A', headers=self.me())
+            msg = await ws.receive_json(timeout=5)
+            self.assertIn('即時畫面中斷', msg['error'])
+            await ws.close()
+        self.assertEqual(self.panel.lives, {})
+
+    async def test_live_view_streams_and_a_new_one_replaces_the_old(self):
+        started = asyncio.Event()
+        async def stream(client, seconds):
+            await client.send_bytes(b'jpeg')
+            started.set()
+            while not client.closed:
+                await asyncio.sleep(0.05)
+            return False
+        tab = Mock(stream=AsyncMock(side_effect=stream))
+        opened = Mock()
+        opened.return_value.__aenter__ = AsyncMock(return_value=tab)
+        opened.return_value.__aexit__ = AsyncMock(return_value=False)
+        with patch('remote_panel.Tab', opened):
+            first = await self.client.ws_connect('/api/live/A', headers=self.me())
+            self.assertEqual((await first.receive(timeout=5)).data, b'jpeg')
+            second = await self.client.ws_connect('/api/live/A', headers=self.me())
+            self.assertEqual((await second.receive(timeout=5)).data, b'jpeg')
+            closed = await first.receive(timeout=5)
+            self.assertIn(closed.type, (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED))
+            self.assertEqual(list(self.panel.lives), ['A'])
+            await second.close()
+            for _ in range(50):
+                if not self.panel.lives:
+                    break
+                await asyncio.sleep(0.05)
+        self.assertEqual(self.panel.lives, {})
+
+
+class FakeCDP:
+    """Chrome's side of one tab socket: queued messages in, everything sent is recorded."""
+    def __init__(self, messages):
+        self.messages, self.sent, self.closed = list(messages), [], False
+    async def send_json(self, data):
+        self.sent.append(data)
+    async def receive(self):
+        if self.messages:
+            return Mock(type=aiohttp.WSMsgType.TEXT, data=json.dumps(self.messages.pop(0)))
+        await asyncio.sleep(10)
+
+
+class FakePhone:
+    def __init__(self, frames_wanted):
+        self.frames, self.notes, self.wanted = [], [], frames_wanted
+    @property
+    def closed(self):
+        return len(self.frames) >= self.wanted and bool(self.notes)
+    async def send_bytes(self, data):
+        self.frames.append(data)
+    async def send_json(self, data):
+        self.notes.append(data)
+
+
+class TabStream(unittest.IsolatedAsyncioTestCase):
+    async def test_frames_are_acked_forwarded_and_the_screencast_is_stopped(self):
+        frame = lambda n: {'method':'Page.screencastFrame', 'params':{'sessionId':n, 'data':base64.b64encode(b'f%d' % n).decode()}}
+        tab = Tab(None, 19231, BOX)
+        # id 1 = startScreencast, id 2 = the first page-text check
+        tab.ws = FakeCDP([frame(1), {'id':2, 'result':{'result':{'value':'請完成以下操作，驗證您是真人。'}}}, frame(2)])
+        phone = FakePhone(frames_wanted=2)
+        with patch('remote_panel.requires_cloudflare_verification', return_value=True) as check:
+            self.assertFalse(await tab.stream(phone, 60))
+        self.assertEqual(phone.frames, [b'f1', b'f2'])
+        self.assertEqual(phone.notes, [{'challenge':True}])
+        check.assert_called_once()
+        methods = [m['method'] for m in tab.ws.sent]
+        self.assertEqual(methods[0], 'Page.startScreencast')
+        self.assertEqual(methods[-1], 'Page.stopScreencast')
+        acks = [m['params']['sessionId'] for m in tab.ws.sent if m['method'] == 'Page.screencastFrameAck']
+        self.assertEqual(acks, [1, 2])
+        self.assertTrue(set(methods) <= {'Page.startScreencast', 'Page.screencastFrameAck', 'Runtime.evaluate',
+                                         'Page.stopScreencast'})   # nothing that changes the page
+
+    async def test_stream_ends_by_itself(self):
+        tab = Tab(None, 19231, BOX)
+        tab.ws = FakeCDP([])
+        phone = FakePhone(frames_wanted=99)
+        self.assertTrue(await tab.stream(phone, 0))
+        self.assertEqual(tab.ws.sent[-1]['method'], 'Page.stopScreencast')
 
 
 class TabClick(unittest.IsolatedAsyncioTestCase):
