@@ -2123,3 +2123,24 @@
   - 未實測：iPhone 上主控台的排版、儲存設定、全部操作、更多（開啟視窗、改名、清除任務）。
 - 改動檔案：HANDOFF.md
 - 狀態：完成（待本人實測）
+
+### H-127 ｜ 2026-12-08 ｜ 寄件：製作A → 收件：人類
+- 類型：功能
+- 任務：T-038（手機重新整理 Chrome 頁面）
+- 內容：
+  - 依本人「手機端要有重新整理按鈕」，並經詢問確認要重新整理的是「電腦上的 Chrome 頁面」：
+    - remote_panel.py 新增 POST /api/page-reload，用 CDP Page.reload 對該帳號 Chrome 目前的頁面按 F5，不限箱頁。
+    - 條件（page_reload_block）：
+      - Chrome 已開。
+      - 帳號階段是 closed 或 idle，也就是沒有任務。
+      - 網址是 http(s)，而且不是 /Form/Order/ 訂單頁。
+      - 按下時會重新向服務讀取狀態再檢查。不符合回 409，3 秒內重複按回 429。
+    - 監看、排隊、輪到、操作中一律不行，維持「不繞過網站限制」：輪到頁和訂單頁網站禁止重整。箱頁排隊時仍用原本的「重整」。
+    - 每次成功都記在 remote-input.jsonl，kind 為 reload。
+    - 頁面：帳號卡在 canPageReload 且沒有「重整」時，顯示「重新整理」。
+  - 版本 1.5.69，CHANGELOG、README、TAILSCALE_PANEL.md 已更新，SOURCE-SHA256.json 已重算。
+  - 測試新增 PhoneF5 3 項：規則、路由與頻率限制、稽核、state 旗標。只做了語法檢查，**測試尚未執行**。
+- 改動檔案：source/remote_panel.py、source/remote/app.js、source/test_remote_panel.py、source/TAILSCALE_PANEL.md、source/manager.py、source/native_ui.py、source/ui_client.py、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行全套測試，再決定是否打包換版到 1.5.69。
+- 狀態：待審

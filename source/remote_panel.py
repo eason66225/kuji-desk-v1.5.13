@@ -40,6 +40,10 @@ SETTINGS_FILE = 'ui-settings.json'
 SETTINGS_DEFAULTS = {'count':70, 'minSeconds':2.2, 'maxSeconds':4.5, 'entryRefresh':True,
                      'autoRefreshInventory':True, 'requeuePrizes':[], 'requeueAhead':None, 'inventorySeconds':180}
 EVENTS_SHOWN = 30
+# T-038 phone F5: reload the account's Chrome page, any page, but only while the account has no task.
+# Never during a hunt, queue, turn or operation, and never on the order pages (the site forbids reloading there).
+PAGE_RELOAD_PHASES = {'closed', 'idle'}
+PAGE_RELOAD_GAP_SECONDS = 3
 CHROME_PORTS = {'A':19231, 'B':19232, 'C':19233}
 SITE = 'on-line.1kuji.com'
 BOX_PAGE = '/Form/Product/SelectBoxDetail.aspx'
@@ -118,7 +122,22 @@ def public_account(account):
     out['events'] = [{'at':e.get('at'), 'message':str(e.get('message') or '')[:300]}
                      for e in (account.get('events') or [])[-EVENTS_SHOWN:] if isinstance(e, dict)]
     out['canReset'] = bool(account.get('canReset'))
+    out['canPageReload'] = page_reload_block(account) is None
     return out
+
+
+def page_reload_block(account):
+    """Why the phone may not F5 this account's Chrome page right now (None = allowed)."""
+    if not account.get('opened'):
+        return '此帳號的 Chrome 還沒開。'
+    if account.get('phase') not in PAGE_RELOAD_PHASES:
+        return '帳號正在監看、排隊、輪到或操作中，不能重新整理；請先停止，或用「重整」（箱頁排隊時）。'
+    url = urlparse(str(account.get('url') or ''))
+    if url.scheme not in ('http', 'https'):
+        return '目前的頁面不能重新整理。'
+    if url.netloc == SITE and url.path.startswith('/Form/Order/'):
+        return '訂單頁網站禁止重新整理，請在電腦上處理。'
+    return None
 
 
 def read_settings(runtime):
@@ -158,6 +177,7 @@ class RemotePanel:
         self.last_tap = {}   # account id -> monotonic time of the last relayed tap
         self.lives = {}      # account id -> the one open live-view WebSocket
         self.last_input = {} # account id -> monotonic time of the last relayed remote input
+        self.last_reload = {} # account id -> monotonic time of the last phone F5 (T-038)
 
     async def service(self, path, data=None, timeout=45):
         auth = json.loads((self.runtime / 'panel-session.json').read_text(encoding='utf-8'))
@@ -412,12 +432,34 @@ class RemotePanel:
             return web.json_response({'error':f'{ident} 點擊失敗：{str(e)[:120] or "逾時"}'}, status=502)
         return web.json_response({'ok':True, 'message':f'{ident} 已點擊；畫面稍後更新。'})
 
+    async def page_reload(self, request):
+        """T-038: the person's F5 on the account's Chrome page (Page.reload), re-checked against the service state."""
+        data = await request.json()
+        ident = data.get('id')
+        if ident not in CHROME_PORTS:
+            return web.json_response({'error':'帳號無效。'}, status=400)
+        if time.monotonic() - self.last_reload.get(ident, 0) < PAGE_RELOAD_GAP_SECONDS:
+            return web.json_response({'error':'剛重新整理過，請等頁面載入。'}, status=429)
+        account = await self.account(ident)
+        reason = page_reload_block(account)
+        if reason:
+            return web.json_response({'error':f'{ident}：{reason}'}, status=409)
+        self.last_reload[ident] = time.monotonic()
+        try:
+            async with Tab(self.session, CHROME_PORTS[ident], account.get('url')) as tab:
+                await tab.call('Page.reload', {'ignoreCache':False})
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as e:
+            return web.json_response({'error':f'{ident} 重新整理失敗：{str(e)[:120] or "逾時"}'}, status=502)
+        self.audit(ident, 'reload', data)
+        return web.json_response({'ok':True, 'message':f'{ident} 已重新整理 Chrome 頁面。'})
+
     def app(self):
         app = web.Application(middlewares=[self.guard], client_max_size=64 * 1024)
         for path in FILES:
             app.router.add_get(path, self.static)
         app.router.add_get('/api/state', self.state)
         app.router.add_post('/api/action', self.action)
+        app.router.add_post('/api/page-reload', self.page_reload)
         app.router.add_get('/api/settings', self.settings)
         app.router.add_post('/api/settings', self.settings)
         app.router.add_get('/api/screen/{ident}', self.screen)

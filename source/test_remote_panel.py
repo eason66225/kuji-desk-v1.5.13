@@ -480,6 +480,63 @@ class Console(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r.status, 403)
 
 
+class PhoneF5(unittest.IsolatedAsyncioTestCase):
+    """T-038: F5 the account's Chrome page from the phone, any page, only while the account has no task."""
+    def test_rules(self):
+        from remote_panel import page_reload_block
+        ok = {'opened':True, 'phase':'idle', 'url':'https://on-line.1kuji.com/'}
+        self.assertIsNone(page_reload_block(ok))
+        self.assertIsNone(page_reload_block({**ok, 'phase':'closed', 'url':'https://example.com/x'}))
+        for bad in ({**ok, 'opened':False}, {**ok, 'phase':'watching'}, {**ok, 'phase':'waiting'}, {**ok, 'phase':'ready'},
+                    {**ok, 'phase':'uncertain'}, {**ok, 'url':'https://on-line.1kuji.com/Form/Order/CartAndShipping.aspx'},
+                    {**ok, 'url':'chrome://settings'}, {**ok, 'url':None}):
+            with self.subTest(bad=bad):
+                self.assertIsNotNone(page_reload_block(bad))
+
+    async def asyncSetUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.accounts = [{'id':'A', 'opened':True, 'phase':'idle', 'url':LIST},
+                         {'id':'B', 'opened':True, 'phase':'waiting', 'url':BOX}]
+        self.panel = RemotePanel(Path(self.folder.name), [OWNER])
+        self.panel.service = AsyncMock(return_value=(200, {'accounts':self.accounts}))
+        self.client = TestClient(TestServer(self.panel.app()))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        self.folder.cleanup()
+
+    async def post(self, data, header=True):
+        headers = {'Tailscale-User-Login':OWNER, **({'X-Kuji-Remote':'1'} if header else {})}
+        return await self.client.post('/api/page-reload', json=data, headers=headers)
+
+    def fake_tab(self):
+        tab = Mock(call=AsyncMock(return_value={}))
+        opened = Mock()
+        opened.return_value.__aenter__ = AsyncMock(return_value=tab)
+        opened.return_value.__aexit__ = AsyncMock(return_value=False)
+        return opened, tab
+
+    async def test_reload_only_when_allowed_once_per_gap_and_audited(self):
+        opened, tab = self.fake_tab()
+        with patch('remote_panel.Tab', opened):
+            self.assertEqual((await self.post({'id':'A'}, header=False)).status, 403)
+            self.assertEqual((await self.post({'id':'B'})).status, 409)
+            self.assertEqual((await self.post({'id':'D'})).status, 400)
+            tab.call.assert_not_awaited()
+            r = await self.post({'id':'A'})
+            self.assertEqual(r.status, 200)
+            self.assertEqual((await self.post({'id':'A'})).status, 429)
+        tab.call.assert_awaited_once_with('Page.reload', {'ignoreCache':False})
+        self.assertEqual(opened.call_args.args[1:], (remote_panel.CHROME_PORTS['A'], LIST))
+        log = (Path(self.folder.name) / 'remote-input.jsonl').read_text(encoding='utf-8').splitlines()
+        self.assertEqual([json.loads(line)['kind'] for line in log], ['reload'])
+
+    async def test_state_flags_the_button(self):
+        body = await (await self.client.get('/api/state', headers={'Tailscale-User-Login':OWNER})).json()
+        self.assertEqual([a['canPageReload'] for a in body['accounts']], [True, False])
+
+
 class ServiceWhitelist(unittest.IsolatedAsyncioTestCase):
     async def test_phone_source_may_rename_but_not_restart(self):
         import manager

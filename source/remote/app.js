@@ -48,6 +48,8 @@ function card(a) {
       pending ? CONFIRM_LABEL[action] : label);
   });
   if (confirms[a.id]) buttons.push(el('button', { type: 'button', class: 'ghost', onclick: () => { delete confirms[a.id]; render(); } }, '取消'));
+  // T-038: F5 the Chrome page on any page while the account has no task (重整 above covers the queued box page).
+  if (a.canPageReload && !a.canReload) buttons.push(el('button', { type: 'button', onclick: () => pageReload(a.id) }, '重新整理'));
   buttons.push(el('button', { type: 'button', class: 'blue', onclick: () => odds(a.id) }, '配率'));
   buttons.push(el('button', { type: 'button', class: 'ghost', onclick: () => toggleScreen(a.id) }, views[a.id] ? '關畫面' : '看畫面'));
   buttons.push(el('button', { type: 'button', class: 'ghost', onclick: () => { moreOpen[a.id] = !moreOpen[a.id]; render(); } },
@@ -151,6 +153,19 @@ async function act(id, action, extra) {
   } finally {
     busy = false;
     await refresh();
+  }
+}
+
+async function pageReload(id) {
+  if (busy) return;
+  busy = true;
+  try {
+    toast((await api('page-reload', { id })).message);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    busy = false;
+    setTimeout(refresh, 1500);
   }
 }
 
