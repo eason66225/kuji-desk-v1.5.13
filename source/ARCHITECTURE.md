@@ -40,7 +40,10 @@ flowchart LR
 
 | 檔案 | 責任 |
 | --- | --- |
-| native_ui.py | Tk 帳號卡片、設定、歷史紀錄、Discord 設定、非模態的驗證提示；`UI_VERSION` |
+| native_ui.py | Tk 主視窗：帳號卡片、監看設定、非模態的驗證提示；`UI_VERSION` |
+| native_discord.py | Discord 通知與手機遙控設定視窗（NativeUI 的 mixin） |
+| native_logs.py | 執行紀錄視窗，依籤筒分組（NativeUI 的 mixin） |
+| ui_theme.py | Tk 視窗共用顏色 |
 | ui_client.py | `Client`：呼叫本機 API、啟動與停止服務、核對服務版本；`VERSION`（相容版本） |
 | windows_focus.py | 「切回視窗」：找出帳號專用 Chrome 唯一的主視窗；行為和點工作列一樣，在前面就縮小，否則叫出 |
 

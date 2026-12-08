@@ -31,7 +31,7 @@
 | T-017 | 修正版本號寫死三處的根因 | 製作A | 完成 | T-015 | H-034 |
 | T-018 | 實機驗收 v1.5.38（啟動、介面、顏色） | 人類 | 完成（縮放層級待補） | T-015 | H-035 |
 | T-016 | 將本機較新的 AI_CONTEXT.md、CODEX_PROGRESS.md 反向同步到 GitHub | 設計B | 完成 | T-014 | H-027 |
-| T-008 | 紀錄 ID 改用角色前綴避免撞號 | 人類 | 待辦 | — | H-010 |
+| T-008 | 紀錄 ID 改用角色前綴避免撞號 | 製作A | 完成（A 用 H-，B／C 用 HB-／HC-） | — | H-134 |
 | T-004 | 更新過時測試契約，恢復可跑的回歸 | 製作A | 待審（Windows 全套 115/115） | T-001c | H-067 |
 | T-005 | 併入 Ponytail 程式精簡原則為 AGENTS.md 第 9 節 | 製作A | 完成 | T-001c | H-005 |
 
@@ -2247,4 +2247,33 @@
 - 改動檔案：README.md、HANDOFF.md
 - 需要對方做什麼：
   - 人類：遇到時留意驗證中重啟能否自動接回，按 B 的「切回視窗」確認不再誤報。
+- 狀態：待審
+
+### H-134 ｜ 2026-12-09 ｜ 寄件：製作A → 收件：人類
+- 類型：整理
+- 任務：T-041（依外部評分 7.5/10 的缺點優化）、T-008
+- 內容：
+  - **主倉庫救回**：
+    - 2026-12-09 01:26，`Desktop\kuji-desk\kuji-desk-v1.5.13`（主倉庫）連同 20 個 build 資料夾被移到資源回收筒。
+    - `feature/T-033-discord-and-panel` 有 36 個提交只存在這份，沒有推送過。
+    - 依本人「還原 repo」從資源回收筒還原，git fsck 無錯誤，worktree 恢復。build 資料夾仍在資源回收筒，沒有還原。
+    - 依本人同意，把 `feature/T-033-discord-and-panel` 推到 GitHub 當備份（main 未推送）。
+  - **倉庫衛生**（77ebd37）：
+    - 移除 `source/manager.py.bak`、`.bak2`、`native_ui.py.bak`；`.gitignore` 加入 `*.bak`。
+    - AGENTS.md：版本列更新；製作A 分支改為 feature／fix；新增 4.1「工作區、分支與打包資料夾」：唯一主倉庫、換版後推分支備份、清資料夾前確認已推送、未合併分支上限 2 條、build 只留目前版與前一版、同日小修合併成一版、換版紀錄分「實機已確認／尚未確認」。
+    - `Desktop\kuji-desk` 根目錄（不在 git 內）：舊的 AGENTS.md 改名為 `AGENTS.舊版-2026-11-26.md`，HANDOFF.md 改名為 `HANDOFF.舊版-H034.md`，原位置改成指向主倉庫的說明。根目錄的 `source\` 是舊副本，沒有動。
+  - **T-008 定案**：製作A 在主線用 `H-<流水號>`；設計B／寫手C 在分支用 `HB-`／`HC-`。新增 `source/test_handoff_ids.py` 檢查不重複與格式（build 資料夾沒有 HANDOFF 時略過）。目前 134 筆無重複。
+  - **拆分 native_ui.py**（1.5.72，功能不變）：
+    - 921 行 → 610 行。Discord 設定視窗移到 `native_discord.py`（DiscordSettingsMixin），執行紀錄視窗移到 `native_logs.py`（LogsMixin），顏色移到 `ui_theme.py`。
+    - NativeUI 繼承兩個 mixin，呼叫端（desktop.py 自我檢查、按鈕）不用改。
+    - 搬移的程式逐行比對過，只差版本號與 class 那一行。py_compile 通過，靜態檢查沒有未定義名稱。
+  - 文件：ARCHITECTURE、AI_CONTEXT、README（source 與根目錄）、CHANGELOG 已更新，SOURCE-SHA256.json 已重算（70 檔）。
+- 跳過／未處理：
+  - `web/` 舊網頁面板（評分提到的舊架構痕跡）仍保留，因為本機 API 與自我檢查還在用，移除要另開任務。
+  - 已合併的舊分支沒有刪除（要人類同意）：本機 `feature/T-021`、`feature/T-030-tailscale`、`feature/T-032-panel-autostart`、`fix/T-031-notifier-save`；GitHub `dev`、`design/T-002`、`design/T-009`、`feature/T-015`、`feature/T-019`、`feature/T-021`。未合併：`design/T-026`（1 個提交）、`origin/feature/T-020`（2 個提交）、本機 `dev`。
+  - 合併到 main：等全套測試通過後再做（main 可快轉）。
+- **測試尚未執行**（依規則先問）。1.5.72 尚未打包換版。
+- 改動檔案：.gitignore、AGENTS.md、HANDOFF.md、CHANGELOG.md、README.md、SOURCE-SHA256.json、source/native_ui.py、source/native_discord.py、source/native_logs.py、source/ui_theme.py、source/test_handoff_ids.py、source/ARCHITECTURE.md、source/AI_CONTEXT.md、source/README.md、source/manager.py、source/ui_client.py；刪除 source/*.bak*
+- 需要對方做什麼：
+  - 人類：同意後執行全套測試；通過後合併到 main、打包換版 1.5.72；決定是否刪除上列已合併分支、清空資源回收筒中的舊 build 資料夾。
 - 狀態：待審

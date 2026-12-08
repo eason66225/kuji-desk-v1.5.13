@@ -15,7 +15,7 @@
 | 目標 | Windows 桌面總控，管理最多三個本人已登入的 Chrome 設定檔，監看新滿箱並接續網站排隊 |
 | 型態 | **本機 Windows 桌面應用，非網頁應用、無雲端後端** |
 | 技術棧 | Python 3.13 / Tkinter / Playwright 1.65.2（CDP 接管既有 Chrome）/ aiohttp 3.14.5 / BeautifulSoup 4.15.0 |
-| 版本 | 來源 **1.5.71**（manager.VERSION＝ui_client.VERSION＝native_ui.UI_VERSION，三處一起改）；GitHub 公開 Release **1.5.63** |
+| 版本 | 來源 **1.5.72**（manager.VERSION＝ui_client.VERSION＝native_ui.UI_VERSION，三處一起改）；GitHub 公開 Release **1.5.63** |
 | 入口 | `source/desktop.py` |
 | 部署 | 本機執行 + GitHub Release 發布 EXE。**不使用任何雲端服務**（人類 2026-11-25 決定不採用 Vercel / Firebase） |
 | 專案負責人（人類） | eason66225 — 擁有最終決定權 |
@@ -99,7 +99,7 @@
 ├── KujiDesk.exe     ← v1.5.13 保存檔，**不可覆蓋、不可刪除**
 ├── SHA256SUMS.txt   ← 上述 EXE 的校驗值
 ├── source/          ← 製作A 專屬（程式碼、測試、歷史備份、研究工具）
-│   ├── desktop.py manager.py kuji_site.py account*.py native_ui.py ui_client.py notifications.py discord_bot.py remote_panel.py remote/ …
+│   ├── desktop.py manager.py kuji_site.py account*.py native_ui.py native_discord.py native_logs.py ui_theme.py ui_client.py notifications.py discord_bot.py remote_panel.py remote/ …
 │   ├── AGENTS.md AI_CONTEXT.md HANDOFF.md  ← 技術規範與歷史，只讀參考
 │   └── 使用說明.md
 ├── design/          ← 設計B

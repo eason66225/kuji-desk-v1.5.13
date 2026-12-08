@@ -28,7 +28,7 @@ python -m venv .venv
 ## 檢查與測試
 
 ```powershell
-.venv/Scripts/python -m py_compile kuji_site.py account.py account_cloudflare.py account_queue.py account_inventory.py account_requeue.py manager.py ui_client.py native_ui.py notifications.py discord_bot.py remote_panel.py desktop.py
+.venv/Scripts/python -m py_compile kuji_site.py account.py account_cloudflare.py account_queue.py account_inventory.py account_requeue.py manager.py ui_client.py native_ui.py native_discord.py native_logs.py ui_theme.py notifications.py discord_bot.py remote_panel.py desktop.py
 .venv/Scripts/python -m unittest discover -s . -p "test_*.py"
 ```
 

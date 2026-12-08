@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from service_runtime import background_environment
 
 # 主視窗與服務的相容版本；升版時與 manager.py 的 VERSION、native_ui.py 的 UI_VERSION 一起改。
-VERSION='1.5.71'
+VERSION='1.5.72'
 
 
 class Client:
