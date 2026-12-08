@@ -1804,3 +1804,15 @@
   - 未執行全套測試。Turnstile 是否接受 CDP 點擊，仍需實機驗證。
 - 改動檔案：source/test_remote_panel.py、SOURCE-SHA256.json、HANDOFF.md
 - 狀態：待審
+
+### H-108 ｜ 2026-12-08 11:50 ｜ 寄件：製作A → 收件：人類
+- 類型：試用設定
+- 任務：T-030
+- 內容：
+  - 依本人「啟動試用」：從 source/ 用 venv 啟動 remote_panel.py（--runtime %LOCALAPPDATA%\KujiDesk-T019），聽 127.0.0.1:18767，只允許這台電腦登入的 Tailscale 帳號。
+  - 本人在 Tailscale 後台開啟 Serve 後，執行 tailscale serve --bg 18767，發布為 https://suto.tail5cafde.ts.net/（只限 tailnet）。這是持久設定，用 tailscale serve --https=443 off 關閉。
+  - 從本機經 tailnet 網址檢查：頁面 200（HTTPS 與身分檢查正常）；/api/state 回 502，因為背景服務 18766 當時沒有在執行。未替本人啟動 Kuji Desk。
+  - 面板是 Claude 工作階段的背景程序，這個工作階段結束後可能會停止；要長期使用，需另外接到助手開關的生命週期。
+  - 尚未驗證：iPhone 實際開啟，以及 Turnstile 是否接受點擊。
+- 改動檔案：HANDOFF.md
+- 狀態：待審
