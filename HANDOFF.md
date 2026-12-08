@@ -1816,3 +1816,15 @@
   - 尚未驗證：iPhone 實際開啟，以及 Turnstile 是否接受點擊。
 - 改動檔案：HANDOFF.md
 - 狀態：待審
+
+### H-109 ｜ 2026-12-08 19:05 ｜ 寄件：製作A → 收件：人類
+- 類型：實機驗證
+- 任務：T-030
+- 內容：
+  - 本人在 Kuji Desk 主視窗重新啟動背景服務（之前約 11:20 停止，這段期間沒有監看）。之後透過 tailnet 網址，狀態與 A、B、C 截圖都正常。
+  - 帳號 A 的分頁停在 Cloudflare 驗證頁（X-Kuji-Challenge: 1）。本人在 iPhone 上點截圖的驗證框，**本人回報已通過**。這是第一次實測確認 Turnstile 接受經 CDP 轉送的點擊。
+  - 另外發現（與 T-030 無關，未處理）：desktop.log 有 discord-status.json 寫入時「存取被拒」(WinError 5)，以及 DiscordBot.summon/perform coroutine never awaited 的警告。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定是否採用 Tailscale 面板（合併到 main，並接上自動啟動），或繼續只用 Discord。
+- 狀態：待審
