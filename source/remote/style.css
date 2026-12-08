@@ -50,3 +50,18 @@ body.viewing { overflow:hidden; }
 #viewer-tools { display:flex; flex-wrap:wrap; gap:6px; padding:8px calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left)); background:var(--bg); }
 #viewer-tools[hidden] { display:none; }
 #viewer-text { flex:1; min-width:120px; font:inherit; font-size:16px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
+/* T-037 phone console */
+#console { background:var(--panel); border-radius:10px; padding:14px; margin:0 0 14px; }
+#console h2 { font-size:15px; margin:0 0 8px; color:var(--muted); }
+#console h2 + .buttons { margin:0 0 16px; }
+#settings { display:grid; gap:10px; }
+#settings label { display:grid; gap:4px; font-size:14px; color:var(--muted); }
+#settings label.check { display:flex; align-items:center; gap:10px; color:var(--text); }
+#settings input[type=number], #settings input[type=text] { font:inherit; font-size:16px; padding:10px; border-radius:8px;
+  border:1px solid var(--line); background:var(--bg); color:var(--text); }
+#settings input[type=checkbox] { width:22px; height:22px; }
+.more { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+.more .buttons { margin-top:0; }
+.events { list-style:none; margin:10px 0 0; padding:0; max-height:260px; overflow-y:auto; font-size:13px; }
+.events li { padding:4px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.events time { color:var(--muted); font-variant-numeric:tabular-nums; }

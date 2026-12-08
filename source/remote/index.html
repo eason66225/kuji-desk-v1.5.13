@@ -18,9 +18,31 @@
 <header>
   <h1>Kuji Desk</h1>
   <span id="status">連線中…</span>
+  <button id="console-toggle" type="button" class="ghost">主控台</button>
   <button id="refresh" type="button">更新</button>
 </header>
 <p id="toast" role="status" hidden></p>
+<section id="console" hidden>
+  <h2>全部帳號</h2>
+  <div class="buttons">
+    <button type="button" data-batch="start">全部開始</button>
+    <button type="button" data-batch="stop" class="blue">全部停止</button>
+    <button type="button" data-batch="api_inventory" class="ghost">全部配率</button>
+  </div>
+  <h2>監看設定</h2>
+  <form id="settings" autocomplete="off">
+    <label>目標張數<input name="count" type="number" inputmode="numeric" min="1" max="1000" required></label>
+    <label>最短秒數<input name="minSeconds" type="number" inputmode="decimal" step="0.1" min="2.2" max="300" required></label>
+    <label>最長秒數<input name="maxSeconds" type="number" inputmode="decimal" step="0.1" min="2.2" max="300" required></label>
+    <label>賞數查詢間隔（秒）<input name="inventorySeconds" type="number" inputmode="numeric" min="30" max="1800" required></label>
+    <label>賞抽完就重排（例 A,B；空白＝不用）<input name="requeuePrizes" type="text"></label>
+    <label>前方超過幾人重排（空白＝不用）<input name="requeueAhead" type="number" inputmode="numeric" min="0" max="99999"></label>
+    <label class="check"><input name="entryRefresh" type="checkbox">啟用入場重新整理功能</label>
+    <label class="check"><input name="autoRefreshInventory" type="checkbox">依查詢間隔自動重新讀取全部籤數</label>
+    <div class="buttons"><button type="submit">儲存並套用</button><button type="button" id="settings-reload" class="ghost">重新讀取</button></div>
+  </form>
+  <p class="note">跟電腦主視窗是同一份設定。重啟帳號、關閉服務、Discord 設定仍要在電腦上操作。</p>
+</section>
 <main id="accounts"></main>
 <section id="viewer" hidden>
   <div class="viewer-bar">

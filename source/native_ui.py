@@ -13,7 +13,7 @@ from windows_focus import find_account_window, activate_account_window, should_m
 
 from ui_client import Client, VERSION
 from kuji_site import INVENTORY_SECONDS, validate_requeue_rules
-UI_VERSION='1.5.67'
+UI_VERSION='1.5.68'
 # Phases where stopping the service would interrupt a live website queue.
 LIVE_PHASES={'opening','submitting','waiting','ready','leaving'}
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
@@ -215,8 +215,15 @@ class NativeUI:
                                'stock':stock,'tree':tree,'updated':updated,'buttons':buttons,'stock_key':None}
         self.label(self.root,var=self.notice,size=10,color=MUTED,anchor='w',justify='left').pack(fill='x',padx=24,pady=(0,14))
 
+    def settings_stamp(self):
+        try:
+            return (self.runtime / 'ui-settings.json').stat().st_mtime_ns
+        except OSError:
+            return None
+
     def load_settings(self):
         settings_file = self.runtime / 'ui-settings.json'
+        self.settings_seen = self.settings_stamp()
         if settings_file.exists():
             try:
                 data = json.loads(settings_file.read_text(encoding='utf-8'))
@@ -242,6 +249,7 @@ class NativeUI:
             self.requeue_prizes.set(','.join(cfg['requeuePrizes']))
             settings_file = self.runtime / 'ui-settings.json'
             settings_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
+            self.settings_seen = self.settings_stamp()
             for ident,account in self.accounts.items() if apply else []:
                 if 'config' not in account:
                     continue
@@ -549,8 +557,24 @@ class NativeUI:
         if self.auto_refresh_inv.get() and (now - self.last_auto_inv_time >= every):
             self.last_auto_inv_time = now
             self.batch('api_inventory')
+        self.follow_remote_settings()
         self.submit('poll',lambda:self.client.call(timeout=3))
         self.root.after(1000,self.poll)
+
+    def follow_remote_settings(self):
+        # T-037: the phone console saves the same ui-settings.json; show its values here too, unless the
+        # person is typing in this form right now (their edit wins when they press 儲存).
+        stamp = self.settings_stamp()
+        if stamp is None or stamp == getattr(self, 'settings_seen', None):
+            return
+        try:
+            focus = self.root.focus_get()
+        except (KeyError, tk.TclError):
+            focus = None
+        if isinstance(focus, (tk.Entry, ttk.Entry)):
+            return
+        self.load_settings()
+        self.notice.set('已載入手機主控台儲存的監看設定。')
 
     def show_cloudflare_alerts(self):
         from notifications import cloudflare_event_key, save_json

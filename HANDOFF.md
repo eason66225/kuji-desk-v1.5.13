@@ -2083,3 +2083,23 @@
   - 未實測：iPhone 上的遠端點擊、捲動、文字輸入。
 - 改動檔案：HANDOFF.md
 - 狀態：完成（待本人實測）
+
+### H-125 ｜ 2026-12-08 ｜ 寄件：製作A → 收件：人類
+- 類型：功能＋修正
+- 任務：T-037（手機主控台）
+- 內容：
+  - 依本人「我想把主控台做成一個小介面讓手機端也能使用」：
+    - 手機面板右上新增「主控台」：
+      - 全部開始、全部停止、全部配率。
+      - 監看設定表單：張數、最短／最長秒數、賞數查詢間隔、重排的賞、前方人數上限、兩個勾選項。
+      - GET／POST /api/settings 讀寫 Runtime 的 ui-settings.json，驗證規則跟主視窗相同。儲存後對已有設定的帳號送 config，保留各自的商品網址。
+    - 帳號卡新增「更多」：開啟視窗（Chrome 未開時；等候上限 190 秒）、改名（最多 24 字）、清除任務（60 秒確認碼，跟離箱的確認碼不能互用），以及最近 30 筆事件，只有時間和文字。
+    - 主視窗每秒檢查 ui-settings.json 的修改時間，被手機改過就重新載入表單；本人正在表單輸入時不覆蓋。
+  - 修正既有問題：手機面板按「開始」之前只送 {id, action}。背景服務的 validate_config 會補預設值（70 張、2.2～4.5 秒、首頁網址），蓋掉本人的設定，而且沒有商品網址時開始會失敗。現在跟主視窗、Discord 一樣，送主視窗儲存的設定加上 detected_product_url。
+  - 白名單：manager 依來源分開。DISCORD_ACTIONS 維持 6 種；REMOTE_ACTIONS 加上 open、label、config、reset。重啟帳號、navigate、inventory、focus、關服務仍然拒絕。
+  - 版本 1.5.68；CHANGELOG、README、TAILSCALE_PANEL.md（第 3、5、8、9 節）、ARCHITECTURE.md 已更新，SOURCE-SHA256.json 已重算。
+  - 測試：調整 3 項既有測試（state 改為含精簡事件、白名單、服務錯誤改用 stop），新增 Console 9 項、ServiceWhitelist 1 項、FollowRemoteSettings 1 項。只做了 py 語法與 node --check，**測試尚未執行**。
+- 改動檔案：source/remote_panel.py、source/remote/app.js、source/remote/index.html、source/remote/style.css、source/manager.py、source/native_ui.py、source/ui_client.py、source/test_remote_panel.py、source/test_native_product_url.py、source/TAILSCALE_PANEL.md、source/ARCHITECTURE.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行全套測試，再決定是否打包換版到 1.5.68。
+- 狀態：待審

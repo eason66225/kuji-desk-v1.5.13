@@ -32,7 +32,14 @@ PORT = 18767
 SERVICE = 'http://127.0.0.1:18766/api/'
 # Same set as manager.REMOTE_ACTIONS (the service checks it again); anything else is refused here.
 ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱',
-           'api_inventory':'查詢配率', 'reload':'重整頁面'}
+           'api_inventory':'查詢配率', 'reload':'重整頁面',
+           'open':'開啟視窗', 'label':'改名', 'config':'套用監看設定', 'reset':'清除任務'}
+CONFIRMED = {'requeue':'離箱會放棄目前隊伍', 'reset':'清除任務只清助手的任務，不會替你退出網站隊伍'}
+# T-037 phone console: the same monitor settings as the main window's form (runtime ui-settings.json).
+SETTINGS_FILE = 'ui-settings.json'
+SETTINGS_DEFAULTS = {'count':70, 'minSeconds':2.2, 'maxSeconds':4.5, 'entryRefresh':True,
+                     'autoRefreshInventory':True, 'requeuePrizes':[], 'requeueAhead':None, 'inventorySeconds':180}
+EVENTS_SHOWN = 30
 CHROME_PORTS = {'A':19231, 'B':19232, 'C':19233}
 SITE = 'on-line.1kuji.com'
 BOX_PAGE = '/Form/Product/SelectBoxDetail.aspx'
@@ -107,6 +114,38 @@ def public_account(account):
                      for p in inventory.get('prizes') or [] if isinstance(p, dict)]
     url = urlparse(str(account.get('url') or ''))
     out['canReload'] = bool(account.get('canReload')) and url.netloc == SITE and url.path == BOX_PAGE
+    # T-037: the event log text only (no URLs or box ids), newest last, and whether a task can be cleared.
+    out['events'] = [{'at':e.get('at'), 'message':str(e.get('message') or '')[:300]}
+                     for e in (account.get('events') or [])[-EVENTS_SHOWN:] if isinstance(e, dict)]
+    out['canReset'] = bool(account.get('canReset'))
+    return out
+
+
+def read_settings(runtime):
+    """The main window's monitor settings, as it saved them; defaults for anything missing."""
+    try:
+        saved = json.loads((Path(runtime) / SETTINGS_FILE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
+    return {k:saved.get(k, v) for k, v in SETTINGS_DEFAULTS.items()}
+
+
+def validate_settings(data):
+    """Same rules as the main window's 儲存設定 (native_ui.save_settings + kuji_site.validate_config)."""
+    from kuji_site import validate_requeue_rules
+    try:
+        count = int(str(data.get('count')).strip())
+        low, high = float(data.get('minSeconds')), float(data.get('maxSeconds'))
+    except (TypeError, ValueError):
+        raise ValueError('請輸入正確籤數與秒數。') from None
+    if not 1 <= count <= 1000 or not 2.2 <= low <= high <= 300:
+        raise ValueError('張數需為 1–1000，隨機間隔需為 2.2–300 秒且最短不大於最長。')
+    out = {'url':'https://on-line.1kuji.com', 'count':count, 'minSeconds':low, 'maxSeconds':high,
+           'autoResumeSoldOut':True, 'entryRefresh':bool(data.get('entryRefresh')),
+           'autoRefreshInventory':bool(data.get('autoRefreshInventory'))}
+    out.update(validate_requeue_rules(data))
     return out
 
 
@@ -120,12 +159,12 @@ class RemotePanel:
         self.lives = {}      # account id -> the one open live-view WebSocket
         self.last_input = {} # account id -> monotonic time of the last relayed remote input
 
-    async def service(self, path, data=None):
+    async def service(self, path, data=None, timeout=45):
         auth = json.loads((self.runtime / 'panel-session.json').read_text(encoding='utf-8'))
         method = 'GET' if data is None else 'POST'
         try:
             async with self.session.request(method, SERVICE + path, json=data, allow_redirects=False,
-                    headers={'Authorization':'Bearer ' + auth['token']}, timeout=aiohttp.ClientTimeout(total=45)) as r:
+                    headers={'Authorization':'Bearer ' + auth['token']}, timeout=aiohttp.ClientTimeout(total=timeout)) as r:
                 body = await r.json(content_type=None)
                 return r.status, body if isinstance(body, dict) else {}
         except (aiohttp.ClientError, TimeoutError, ValueError):
@@ -167,18 +206,40 @@ class RemotePanel:
         if ident not in CHROME_PORTS or command not in ACTIONS:
             return web.json_response({'error':'手機面板不支援此操作。'}, status=400)
         payload = {'id':ident, 'action':command, 'source':'remote'}
-        if command == 'requeue':
-            nonce, expires = self.confirms.get(ident, (None, 0))
+        if command in CONFIRMED:
+            nonce, expires, kind = self.confirms.get(ident, (None, 0, None))
             if not data.get('confirm'):
                 nonce = secrets.token_urlsafe(12)
-                self.confirms[ident] = (nonce, time.monotonic() + CONFIRM_SECONDS)
-                return web.json_response({'confirm':nonce, 'message':f'{ident} 離箱會放棄目前隊伍，{CONFIRM_SECONDS} 秒內再按一次確定。'})
-            if data.get('confirm') != nonce or time.monotonic() > expires:
+                self.confirms[ident] = (nonce, time.monotonic() + CONFIRM_SECONDS, command)
+                return web.json_response({'confirm':nonce, 'message':f'{ident} {CONFIRMED[command]}，{CONFIRM_SECONDS} 秒內再按一次確定。'})
+            if data.get('confirm') != nonce or kind != command or time.monotonic() > expires:
                 self.confirms.pop(ident, None)
-                return web.json_response({'error':'確認已過期，請重新按離箱。'}, status=400)
+                return web.json_response({'error':f'確認已過期，請重新按{ACTIONS[command]}。'}, status=400)
             self.confirms.pop(ident, None)   # one use only
             payload['confirmed'] = True
-        status, body = await self.service('action', payload)
+        timeout = 45
+        if command == 'label':
+            label = str(data.get('label') or '').strip()[:24]
+            if not label:
+                return web.json_response({'error':'名稱不能空白。'}, status=400)
+            payload['label'] = label
+        elif command in {'start', 'open', 'config'}:
+            # T-037: send the main window's saved settings, exactly as its buttons do. Before this the phone's
+            # 開始 sent none, and the service filled in its defaults (70 張, 2.2–4.5 秒) over the person's own.
+            try:
+                settings = validate_settings(read_settings(self.runtime))
+                account = await self.account(ident)
+                if command == 'start':
+                    from native_ui import detected_product_url   # same rule as the main window and Discord
+                    settings['url'] = detected_product_url(account)
+                else:
+                    settings['url'] = (account.get('config') or {}).get('url') or settings['url']
+            except ValueError as error:
+                return web.json_response({'error':f'{ident}：{error}'}, status=400)
+            payload = {**settings, **payload}
+            if command == 'open':
+                timeout = 190   # opening Chrome and the site can take minutes, as in the main window
+        status, body = await self.service('action', payload, timeout=timeout)
         if status != 200:
             return web.json_response({'error':body.get('error') or '操作失敗。'}, status=status or 502)
         reply = {'ok':True, 'message':f'{ident} {ACTIONS[command]}：已送出。'}
@@ -186,12 +247,46 @@ class RemotePanel:
             reply['account'] = public_account(body['account'])
         return web.json_response(reply)
 
-    async def account_url(self, ident):
+    async def account(self, ident):
+        """The service's full state for one account ({} if it cannot be read)."""
         status, body = await self.service('state')
         accounts = (body.get('accounts') or []) if status == 200 else []
         if isinstance(accounts, dict):
             accounts = list(accounts.values())
-        return next((a.get('url') for a in accounts if a.get('id') == ident), None)
+        return next((a for a in accounts if isinstance(a, dict) and a.get('id') == ident), {})
+
+    async def account_url(self, ident):
+        return (await self.account(ident)).get('url')
+
+    async def settings(self, request):
+        """T-037 phone console: read or save the main window's monitor settings."""
+        if request.method == 'GET':
+            return web.json_response({'settings':read_settings(self.runtime)})
+        data = await request.json()
+        try:
+            settings = validate_settings(data if isinstance(data, dict) else {})
+        except ValueError as error:
+            return web.json_response({'error':str(error)}, status=400)
+        from notifications import save_json
+        save_json(self.runtime / SETTINGS_FILE, settings)
+        # Like the main window's 儲存設定: accounts that already have settings get the new ones (keeping
+        # each account's own product URL). A running hunt reads them on its next round.
+        status, body = await self.service('state')
+        accounts = (body.get('accounts') or []) if status == 200 else []
+        if isinstance(accounts, dict):
+            accounts = list(accounts.values())
+        applied, failed = [], []
+        for a in accounts[:3]:
+            if not isinstance(a, dict) or a.get('id') not in CHROME_PORTS or not a.get('config'):
+                continue
+            url = (a.get('config') or {}).get('url') or settings['url']
+            code, reply = await self.service('action', {**settings, 'url':url, 'id':a['id'], 'action':'config',
+                                                        'source':'remote'})
+            (applied if code == 200 else failed).append(a['id'] if code == 200 else f"{a['id']}（{reply.get('error') or '失敗'}）")
+        message = '已儲存監看設定' + ('，已套用到 ' + '、'.join(applied) if applied else '') + '。'
+        if failed:
+            message += '未套用：' + '、'.join(failed)
+        return web.json_response({'ok':True, 'settings':read_settings(self.runtime), 'message':message})
 
     async def screen(self, request):
         ident = request.match_info['ident']
@@ -323,6 +418,8 @@ class RemotePanel:
             app.router.add_get(path, self.static)
         app.router.add_get('/api/state', self.state)
         app.router.add_post('/api/action', self.action)
+        app.router.add_get('/api/settings', self.settings)
+        app.router.add_post('/api/settings', self.settings)
         app.router.add_get('/api/screen/{ident}', self.screen)
         app.router.add_get('/api/live/{ident}', self.live)
         app.router.add_post('/api/tap', self.tap)

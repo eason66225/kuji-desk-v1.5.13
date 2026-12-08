@@ -41,9 +41,12 @@ from account import Account
 
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡、ui_client.py 的 VERSION 與 native_ui.py 的 UI_VERSION。
-VERSION = '1.5.67'
-REMOTE_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'api_inventory':'查詢配率', 'reload':'重整頁面'}
-DISCORD_ACTIONS = REMOTE_ACTIONS   # T-033: the Discord bot and the phone panel share one whitelist
+VERSION = '1.5.68'
+DISCORD_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'api_inventory':'查詢配率', 'reload':'重整頁面'}
+# T-037 phone console: the Tailscale panel also opens Chrome, renames, applies the monitor settings and clears a task.
+# Restarting an account, the service or anything about Discord stays on the PC.
+REMOTE_ACTIONS = {**DISCORD_ACTIONS, 'open':'開啟視窗', 'label':'改名', 'config':'套用監看設定', 'reset':'清除任務'}
+SOURCE_ACTIONS = {'discord':DISCORD_ACTIONS, 'remote':REMOTE_ACTIONS}
 REMOTE_SOURCES = {'discord':' Discord 遙控', 'remote':'手機面板遙控'}   # event text: 收到{name}：…
 NOTIFIER_KEEPALIVE_SECONDS = 30
 REATTACH_SECONDS = 30          # Retry taking over a still-running account Chrome after a restart or drop.
@@ -137,9 +140,10 @@ def create_app(manager):
         source = REMOTE_SOURCES.get(data.get('source'))
         if source:
             # T-025/T-032: the Discord bot and the Tailscale phone panel may only press these main-window buttons.
-            if command not in REMOTE_ACTIONS:
+            allowed = SOURCE_ACTIONS[data.get('source')]
+            if command not in allowed:
                 raise ValueError(f'{source.strip()}不支援此操作。')
-            a.event(f'收到{source}：{REMOTE_ACTIONS[command]}')
+            a.event(f'收到{source}：{allowed[command]}')
         # Focusing must not wait behind queue submission or recovery locks.
         if command == 'focus':
             await asyncio.wait_for(a.focus_window(), timeout=8)

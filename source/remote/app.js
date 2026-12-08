@@ -9,7 +9,9 @@ const BUTTONS = [
   ['canRequeue', 'requeue', '離箱', 'red'],
   ['canReload', 'reload', '重整', ''],
 ];
-const confirms = {};     // id -> nonce while a 離箱 confirmation is pending
+const confirms = {};     // id -> { action, nonce } while a 離箱／清除任務 confirmation is pending
+const moreOpen = {};     // id -> show the console extras (open, rename, clear, event log)
+const CONFIRM_LABEL = { requeue: '確定離箱', reset: '確定清除' };
 const views = {};        // id -> { ws, img, url, challenge } while the live view is open
 const prizesOpen = {};   // id -> show the odds table
 let busy = false;
@@ -41,13 +43,15 @@ function el(tag, attrs, ...children) {
 
 function card(a) {
   const buttons = BUTTONS.filter(([flag]) => a[flag]).map(([, action, label, tone]) => {
-    const pending = action === 'requeue' && confirms[a.id];
+    const pending = confirms[a.id] && confirms[a.id].action === action;
     return el('button', { type: 'button', class: pending ? 'red' : tone, onclick: () => act(a.id, action) },
-      pending ? '確定離箱' : label);
+      pending ? CONFIRM_LABEL[action] : label);
   });
   if (confirms[a.id]) buttons.push(el('button', { type: 'button', class: 'ghost', onclick: () => { delete confirms[a.id]; render(); } }, '取消'));
   buttons.push(el('button', { type: 'button', class: 'blue', onclick: () => odds(a.id) }, '配率'));
   buttons.push(el('button', { type: 'button', class: 'ghost', onclick: () => toggleScreen(a.id) }, views[a.id] ? '關畫面' : '看畫面'));
+  buttons.push(el('button', { type: 'button', class: 'ghost', onclick: () => { moreOpen[a.id] = !moreOpen[a.id]; render(); } },
+    moreOpen[a.id] ? '收起' : '更多'));
   const facts = el('div', { class: 'facts' },
     el('span', {}, `箱號 ${a.box || '—'}`),
     el('span', {}, `前方 ${a.queueAhead == null ? '—' : a.queueAhead + ' 人'}`),
@@ -65,6 +69,7 @@ function card(a) {
       el('td', {}, `${p.remaining ?? '—'}／${p.total ?? '—'}`),
       el('td', {}, Number.isInteger(p.remaining) && pool ? (p.remaining / pool * 100).toFixed(1) + '%' : '—')))));
   }
+  if (moreOpen[a.id]) node.append(more(a));
   const view = views[a.id];
   if (view && !view.full) {
     node.append(el('div', { class: 'hint-row' },
@@ -79,6 +84,28 @@ function card(a) {
     node.append(el('p', { class: 'hint' }, '● 全螢幕檢視中'));
   }
   return node;
+}
+
+// T-037 phone console: the main window's per-account extras. Restarting an account stays on the PC.
+function more(a) {
+  const extra = [];
+  if (!a.opened) extra.push(el('button', { type: 'button', onclick: () => act(a.id, 'open') }, '開啟視窗'));
+  extra.push(el('button', { type: 'button', class: 'ghost', onclick: () => rename(a) }, '改名'));
+  if (a.canReset) {
+    const pending = confirms[a.id] && confirms[a.id].action === 'reset';
+    extra.push(el('button', { type: 'button', class: 'red', onclick: () => act(a.id, 'reset') }, pending ? '確定清除' : '清除任務'));
+  }
+  const events = (a.events || []).slice().reverse().map((e) => el('li', {},
+    el('time', {}, e.at ? new Date(e.at).toLocaleTimeString('zh-TW', { hour12: false }) : '—'), ' ', e.message));
+  return el('div', { class: 'more' },
+    el('div', { class: 'buttons' }, ...extra),
+    events.length ? el('ol', { class: 'events' }, ...events) : el('p', { class: 'note' }, '尚無事件紀錄。'));
+}
+
+async function rename(a) {
+  const label = prompt(`${a.id} 的顯示名稱`, a.label || a.id);
+  if (label == null || !label.trim()) return;
+  await act(a.id, 'label', { label: label.trim().slice(0, 24) });
 }
 
 let last = null;
@@ -101,16 +128,18 @@ async function refresh() {
   }
 }
 
-async function act(id, action) {
+async function act(id, action, extra) {
   if (busy) return;
   busy = true;
+  if (action === 'open') toast(`${id} 正在電腦上開啟 Chrome，最久約 3 分鐘…`);
   try {
-    const data = { id, action };
-    if (action === 'requeue' && confirms[id]) data.confirm = confirms[id];
+    const data = { id, action, ...(extra || {}) };
+    if (confirms[id] && confirms[id].action === action) data.confirm = confirms[id].nonce;
     const reply = await api('action', data);
     if (reply.confirm) {
-      confirms[id] = reply.confirm;
-      setTimeout(() => { if (confirms[id] === reply.confirm) { delete confirms[id]; render(); } }, 60000);
+      const pending = { action, nonce: reply.confirm };
+      confirms[id] = pending;
+      setTimeout(() => { if (confirms[id] === pending) { delete confirms[id]; render(); } }, 60000);
       toast(reply.message);
     } else {
       delete confirms[id];
@@ -373,6 +402,63 @@ const viewer = (() => {
   return { open, close, update };
 })();
 function openViewer(id) { viewer.open(id); }
+
+// T-037 phone console: all-account buttons and the main window's monitor settings (same ui-settings.json).
+const BATCH = { start: ['canStart', '開始'], stop: ['canStop', '停止'], api_inventory: ['canRefresh', '配率'] };
+async function batch(action) {
+  if (busy || !last) return;
+  const [flag, label] = BATCH[action];
+  const ids = last.accounts.filter((a) => a[flag] && !(action === 'api_inventory' && a.phase === 'watching')).map((a) => a.id);
+  if (!ids.length) return toast(`目前沒有可以${label}的帳號。`);
+  const done = [], failed = [];
+  busy = true;
+  try {
+    for (const id of ids) {
+      try { await api('action', { id, action }); done.push(id); } catch (e) { failed.push(`${id}（${e.message}）`); }
+    }
+  } finally {
+    busy = false;
+  }
+  toast((done.length ? `${label}：${done.join('、')} 已送出。` : '') + (failed.length ? ` 失敗：${failed.join('、')}` : ''), failed.length > 0);
+  await refresh();
+}
+
+function fillSettings(s) {
+  const form = $('#settings');
+  for (const name of ['count', 'minSeconds', 'maxSeconds', 'inventorySeconds']) form.elements[name].value = s[name] ?? '';
+  form.elements.requeuePrizes.value = (s.requeuePrizes || []).join(',');
+  form.elements.requeueAhead.value = s.requeueAhead == null ? '' : s.requeueAhead;
+  form.elements.entryRefresh.checked = !!s.entryRefresh;
+  form.elements.autoRefreshInventory.checked = !!s.autoRefreshInventory;
+}
+
+async function loadSettings() {
+  try { fillSettings((await api('settings')).settings); } catch (e) { toast(e.message, true); }
+}
+
+$('#settings').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const f = event.target.elements;
+  const data = { count: f.count.value, minSeconds: f.minSeconds.value, maxSeconds: f.maxSeconds.value,
+    inventorySeconds: f.inventorySeconds.value, requeuePrizes: f.requeuePrizes.value, requeueAhead: f.requeueAhead.value,
+    entryRefresh: f.entryRefresh.checked, autoRefreshInventory: f.autoRefreshInventory.checked };
+  try {
+    const reply = await api('settings', data);
+    fillSettings(reply.settings);
+    toast(reply.message);
+  } catch (e) {
+    toast(e.message, true);
+  }
+  refresh();
+});
+$('#settings-reload').addEventListener('click', loadSettings);
+for (const button of document.querySelectorAll('[data-batch]')) button.addEventListener('click', () => batch(button.dataset.batch));
+$('#console-toggle').addEventListener('click', () => {
+  const box = $('#console');
+  box.hidden = !box.hidden;
+  $('#console-toggle').textContent = box.hidden ? '主控台' : '收起';
+  if (!box.hidden) loadSettings();
+});
 
 $('#refresh').addEventListener('click', refresh);
 // A phone in the pocket must not keep Chrome encoding frames: close live views when hidden, reopen on return.

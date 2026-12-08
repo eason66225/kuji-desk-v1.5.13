@@ -72,13 +72,13 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         a = body['accounts'][0]
         self.assertNotIn('url', a)
         self.assertNotIn('config', a)
-        self.assertNotIn('events', a)
+        self.assertEqual(a['events'], [])   # only well-formed {at, message} records, text only
         self.assertEqual(a['box'], 'BOX-01397')
         self.assertEqual(a['prizes'], [{'label':'A賞', 'remaining':1, 'total':2}])
         self.assertTrue(a['canReload'])
 
     async def test_only_remote_actions_are_forwarded(self):
-        for action in ('open', 'config', 'label', 'restart', 'focus', 'shutdown'):
+        for action in ('restart', 'focus', 'shutdown', 'navigate', 'inventory'):
             self.assertEqual((await self.post({'id':'A', 'action':action})).status, 400)
         self.assertEqual((await self.post({'id':'D', 'action':'inspect'})).status, 400)
         self.panel.service.assert_not_awaited()
@@ -108,7 +108,7 @@ class Panel(unittest.IsolatedAsyncioTestCase):
 
     async def test_service_error_is_reported(self):
         self.panel.service.return_value = (400, {'error':'請先停止監看'})
-        r = await self.post({'id':'A', 'action':'start'})
+        r = await self.post({'id':'A', 'action':'stop'})
         self.assertEqual(r.status, 400)
         self.assertEqual((await r.json())['error'], '請先停止監看')
 
@@ -377,7 +377,127 @@ class Helpers(unittest.TestCase):
     def test_actions_match_the_service_whitelist(self):
         import manager
         self.assertEqual(remote_panel.ACTIONS, manager.REMOTE_ACTIONS)
-        self.assertEqual(manager.DISCORD_ACTIONS, manager.REMOTE_ACTIONS)   # T-033: one whitelist for both remotes
+        # T-037: the phone console adds open/label/config/reset; Discord keeps its six buttons.
+        self.assertEqual(set(manager.REMOTE_ACTIONS) - set(manager.DISCORD_ACTIONS), {'open', 'label', 'config', 'reset'})
+        self.assertTrue({'restart', 'navigate', 'inventory', 'focus'}.isdisjoint(manager.REMOTE_ACTIONS))
+
+
+LIST = 'https://on-line.1kuji.com/Form/Product/SelectBox.aspx?pid=p1&pno=1'
+SAVED = {'url':'https://on-line.1kuji.com', 'count':12, 'minSeconds':3.0, 'maxSeconds':6.0, 'entryRefresh':False,
+         'autoRefreshInventory':True, 'requeuePrizes':['D'], 'requeueAhead':'30', 'inventorySeconds':'240'}
+
+
+class Console(unittest.IsolatedAsyncioTestCase):
+    """T-037 phone console: settings, start with the saved settings, open, rename, clear a task."""
+    async def asyncSetUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.runtime = Path(self.folder.name)
+        (self.runtime / 'ui-settings.json').write_text(json.dumps(SAVED), encoding='utf-8')
+        self.accounts = [{'id':'A', 'opened':True, 'url':LIST, 'config':{'url':LIST, 'count':70}, 'canReset':True},
+                         {'id':'B', 'opened':False, 'url':None, 'config':{}},
+                         {'id':'C', 'opened':True, 'url':LIST, 'config':{'url':LIST}}]
+        async def service(path, data=None, timeout=45):
+            return 200, {'version':'1.5.68', 'accounts':self.accounts, 'ok':True}
+        self.panel = RemotePanel(self.runtime, [OWNER])
+        self.panel.service = AsyncMock(side_effect=service)
+        self.client = TestClient(TestServer(self.panel.app()))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        self.folder.cleanup()
+
+    async def post(self, path, data):
+        return await self.client.post('/api/' + path, json=data, headers={'Tailscale-User-Login':OWNER, 'X-Kuji-Remote':'1'})
+
+    def sent(self):
+        return [c.args[1] for c in self.panel.service.await_args_list if c.args[0] == 'action']
+
+    async def test_start_sends_the_saved_settings_and_the_detected_product(self):
+        r = await self.post('action', {'id':'A', 'action':'start'})
+        self.assertEqual(r.status, 200)
+        [data] = self.sent()
+        self.assertEqual((data['id'], data['action'], data['source']), ('A', 'start', 'remote'))
+        self.assertEqual((data['count'], data['minSeconds'], data['maxSeconds']), (12, 3.0, 6.0))
+        self.assertEqual((data['requeuePrizes'], data['requeueAhead'], data['inventorySeconds']), (['D'], 30, 240))
+        self.assertFalse(data['entryRefresh'])
+        self.assertEqual(data['url'], LIST)
+
+    async def test_start_without_a_product_is_refused_before_the_service(self):
+        r = await self.post('action', {'id':'B', 'action':'start'})
+        self.assertEqual(r.status, 400)
+        self.assertIn('B：', (await r.json())['error'])
+        self.assertEqual(self.sent(), [])
+
+    async def test_start_refuses_broken_saved_settings(self):
+        (self.runtime / 'ui-settings.json').write_text(json.dumps({**SAVED, 'minSeconds':9, 'maxSeconds':3}), encoding='utf-8')
+        self.assertEqual((await self.post('action', {'id':'A', 'action':'start'})).status, 400)
+        self.assertEqual(self.sent(), [])
+
+    async def test_open_keeps_the_accounts_url_and_waits_longer(self):
+        r = await self.post('action', {'id':'B', 'action':'open'})
+        self.assertEqual(r.status, 200)
+        call = [c for c in self.panel.service.await_args_list if c.args[0] == 'action'][0]
+        self.assertEqual(call.args[1]['url'], 'https://on-line.1kuji.com')
+        self.assertEqual(call.kwargs['timeout'], 190)
+
+    async def test_rename_is_trimmed_and_not_empty(self):
+        self.assertEqual((await self.post('action', {'id':'A', 'action':'label', 'label':'  '})).status, 400)
+        self.assertEqual((await self.post('action', {'id':'A', 'action':'label', 'label':'x' * 40})).status, 200)
+        self.assertEqual(self.sent(), [{'id':'A', 'action':'label', 'source':'remote', 'label':'x' * 24}])
+
+    async def test_reset_needs_its_own_confirmation(self):
+        requeue = await (await self.post('action', {'id':'A', 'action':'requeue'})).json()
+        self.assertEqual((await self.post('action', {'id':'A', 'action':'reset', 'confirm':requeue['confirm']})).status, 400)
+        first = await (await self.post('action', {'id':'A', 'action':'reset'})).json()
+        self.assertIn('不會替你退出網站隊伍', first['message'])
+        self.assertEqual(self.sent(), [])
+        ok = await self.post('action', {'id':'A', 'action':'reset', 'confirm':first['confirm']})
+        self.assertEqual(ok.status, 200)
+        self.assertEqual(self.sent(), [{'id':'A', 'action':'reset', 'source':'remote', 'confirmed':True}])
+
+    async def test_settings_are_read_with_defaults(self):
+        (self.runtime / 'ui-settings.json').unlink()
+        r = await self.client.get('/api/settings', headers={'Tailscale-User-Login':OWNER})
+        self.assertEqual((await r.json())['settings'], remote_panel.SETTINGS_DEFAULTS)
+        self.assertEqual((await self.client.get('/api/settings')).status, 403)
+
+    async def test_saving_settings_validates_writes_and_applies(self):
+        bad = await self.post('settings', {**SAVED, 'count':0})
+        self.assertEqual(bad.status, 400)
+        self.assertEqual(self.sent(), [])
+        r = await self.post('settings', {**SAVED, 'count':'20', 'requeuePrizes':'A, B', 'requeueAhead':''})
+        self.assertEqual(r.status, 200)
+        saved = json.loads((self.runtime / 'ui-settings.json').read_text(encoding='utf-8'))
+        self.assertEqual((saved['count'], saved['requeuePrizes'], saved['requeueAhead']), (20, ['A', 'B'], None))
+        sent = self.sent()
+        self.assertEqual([d['id'] for d in sent], ['A', 'C'])   # B has no settings yet, as in the main window
+        self.assertTrue(all(d['action'] == 'config' and d['url'] == LIST and d['count'] == 20 for d in sent))
+        self.assertIn('A、C', (await r.json())['message'])
+
+    async def test_settings_post_needs_the_panel_header(self):
+        r = await self.client.post('/api/settings', json=SAVED, headers={'Tailscale-User-Login':OWNER})
+        self.assertEqual(r.status, 403)
+
+
+class ServiceWhitelist(unittest.IsolatedAsyncioTestCase):
+    async def test_phone_source_may_rename_but_not_restart(self):
+        import manager
+        from manager import Manager, create_app
+        with tempfile.TemporaryDirectory() as folder:
+            m = Manager(Path(folder))
+            a = m.accounts['A']
+            headers = {'Host':'127.0.0.1:18766', 'Authorization':'Bearer ' + m.token}
+            async with TestClient(TestServer(create_app(m)), headers=headers) as client:
+                for action in ('restart', 'navigate', 'inventory', 'focus'):
+                    r = await client.post('/api/action', json={'id':'A', 'action':action, 'source':'remote', 'confirmed':True})
+                    self.assertEqual(r.status, 400, action)
+                r = await client.post('/api/action', json={'id':'A', 'action':'label', 'label':'甲帳', 'source':'remote'})
+                self.assertEqual(r.status, 200)
+                r = await client.post('/api/action', json={'id':'A', 'action':'label', 'label':'乙', 'source':'discord'})
+                self.assertEqual(r.status, 400)
+            self.assertEqual(a.label, '甲帳')
+            self.assertIn('收到手機面板遙控：改名', [e['message'] for e in a.events])
 
 
 if __name__ == '__main__':

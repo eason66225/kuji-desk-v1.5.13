@@ -136,7 +136,7 @@ DC 是否送達不明時，不會自動重送。只有在明確被限速時，�
 
 ## 手機遙控（Tailscale 面板）
 
-- 與 Discord 遙控並存（T-033），共用同一份操作白名單（`REMOTE_ACTIONS`，`DISCORD_ACTIONS` 是同一份）。通知程序啟動時帶起面板，`tailscale serve` 只發布到本人的 tailnet，不對網際網路開放。
+- 與 Discord 遙控並存（T-033），白名單依來源分開（T-037）：Discord 是 `DISCORD_ACTIONS` 6 種，手機面板是 `REMOTE_ACTIONS`，多了開啟、改名、套用設定、清除任務；重啟帳號與服務只能在電腦上。通知程序啟動時帶起面板，`tailscale serve` 只發布到本人的 tailnet，不對網際網路開放。
 - 只接受 `Tailscale-User-Login` 是本機登入帳號的請求；POST 要帶 `X-Kuji-Remote: 1`。按「離箱」後，要在 60 秒內再按一次確認。
 - 操作帶 `source: remote`（Discord 是 `source: discord`）呼叫本機 API，服務以 `REMOTE_ACTIONS` 再檢查一次。
 - 細節請看 TAILSCALE_PANEL.md。
