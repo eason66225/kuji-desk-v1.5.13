@@ -1929,3 +1929,27 @@
 - 需要對方做什麼：
   - 人類：決定是否換版到 1.5.64。換版時要先關掉手動啟動的面板。
 - 狀態：待審
+
+### H-117 ｜ 2026-12-08 21:15 ｜ 寄件：製作A → 收件：人類
+- 類型：交付＋換版
+- 任務：T-032
+- 內容：
+  - 依本人「換版」。
+  - 打包：用 git archive 匯出 7097dc1 的 source 到 kuji-deskuild-1.5.64\source，66 個檔案雜湊都與 SOURCE-SHA256.json 相符；用 venv 執行 build_exe.py --share。
+    - 產出 build-1.5.64\KujiDesk-share-v1.5.64\KujiDesk.exe，58,934,047 bytes，SHA-256 f062259a4171090077d37fe99427c5cc0edc25f1daef74d2fd2aea9d2bbae981。
+    - --self-test 結果為 ok=true（含設定視窗）。
+  - 換版前檢查：A、B 在監看等新箱，C 因 Cloudflare 驗證暫停；沒有排隊中、輪到、送出或離箱中的帳號。
+  - 換版：
+    1. 先停掉本工作階段手動啟動的面板（PID 47732 整個程序樹）。
+    2. 經 API control shutdown 停掉 1.5.63 服務（0.5 秒內停止）。
+    3. 結束舊主視窗（PID 47972 整個程序樹）。Chrome 三個埠保留。
+    4. 新增捷徑「一番賞助手 v1.5.64 手機面板版」並啟動。
+  - 結果：
+    - 38 秒內服務（18766）與面板（18767）都開始監聽；服務回報 1.5.64。
+    - 舊通知程序偵測到版本不同，自行結束；新服務帶起 1.5.64 通知程序。
+    - discord-status.json：panel_running=true、panel_url=https://suto.tail5cafde.ts.net/、panel_error=null。**打包版自動啟動面板已實際確認**。
+    - A、B、C 都在監看等新箱（基準 BOX-01796）。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在 iPhone 用面板確認操作正常；決定是否推送 main 並發布 v1.5.64。
+- 狀態：完成（待本人實測）
