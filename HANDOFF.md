@@ -1913,3 +1913,19 @@
 - 需要對方做什麼：
   - 人類：同意後執行全套測試，再決定何時換版。換版後要關掉手動啟動的面板，交給自動啟動接手。另外，建議到 Discord Developer Portal 重設或刪除舊 Bot 的權杖。
 - 狀態：待審
+
+### H-116 ｜ 2026-12-08 20:55 ｜ 寄件：製作A → 收件：人類
+- 類型：測試結果
+- 任務：T-032
+- 內容：
+  - 依本人「跑全套測試」：在 feature/T-032-panel-autostart（43d7c6e）執行 unittest discover，**182/182 通過**（venv Python 3.13，約 17 秒）。
+  - 輸出中的雜訊不是失敗：
+    - test_notifications 刻意模擬檔案被鎖，印出 "could not save"。
+    - test_remote_panel 模擬確認碼過期，把時間調得很大，asyncio 回報 "took 999999… seconds"。
+    - account_queue 的 mock RuntimeWarning 是既有測試原本就有的。
+  - README 的測試數字改為 182/182。
+  - 這是離線測試，不等於實站驗證。打包版裡由通知程序自動啟動面板的流程，還沒有實際跑過。
+- 改動檔案：README.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定是否換版到 1.5.64。換版時要先關掉手動啟動的面板。
+- 狀態：待審
