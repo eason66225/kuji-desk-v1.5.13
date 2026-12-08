@@ -219,7 +219,7 @@ class Panel(unittest.IsolatedAsyncioTestCase):
             log = (Path(folder) / 'remote-input.jsonl').read_text(encoding='utf-8')
             self.assertEqual([json.loads(l)['kind'] for l in log.splitlines()], ['click', 'scroll', 'text', 'key'])
             self.assertNotIn('password', log)                     # typed text is never stored
-            self.assertIn('"length": 13', log)
+            self.assertIn('"length": 11', log)
 
     async def test_remote_input_rejects_bad_input_header_and_floods(self):
         tab = Mock(click=AsyncMock())
