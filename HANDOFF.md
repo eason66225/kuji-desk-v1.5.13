@@ -1839,3 +1839,20 @@
   - 驗證：JS 語法檢查通過，已確認 tailnet 網址提供的是新版 app.js。手機上的實際操作尚未確認。
 - 改動檔案：source/remote/app.js、SOURCE-SHA256.json、HANDOFF.md
 - 狀態：待審
+
+### H-112 ｜ 2026-12-08 19:55 ｜ 寄件：製作A → 收件：人類
+- 類型：功能（實驗支線）
+- 任務：T-030（手機面板 PWA 化）
+- 內容：
+  - 依本人「可以往 Progressive Web App 方向優化嗎」：
+    - 新增 manifest.webmanifest：全螢幕（standalone）、深色主題、zh-Hant。
+    - 從 logo.png 產生圖示：180（apple-touch-icon）、192、512、maskable 512，放在深色底上，避免 iOS 把透明角補成黑色。
+    - 新增 sw.js：只快取頁面外殼，網路優先，離線時才用快取。/api/* 一律走網路，不快取、不重送。
+    - index.html 加上 iOS PWA meta；style.css 支援瀏海與 Home 列安全區。app.js 註冊 service worker，離線時顯示紅字「離線」，網路恢復就自動更新。
+    - remote_panel.py 加入以上檔案的路由；圖片回應不帶 charset。仍然只允許本人的 Tailscale 帳號。
+  - 測試新增 1 項（PWA 檔案只給本人、型別正確、manifest 圖示都有路由、快取清單不含 API）。只做了 py_compile 與 JS/JSON 語法檢查，**測試尚未執行**。
+  - 推播通知（iOS 16.4+ 的 Web Push）沒有做：需要 VAPID 金鑰與新的相依套件，通知暫時照舊走 Discord。
+- 改動檔案：source/remote_panel.py、source/remote/（新增 manifest.webmanifest、sw.js、4 個 icon，修改 index.html、app.js、style.css）、source/test_remote_panel.py、source/TAILSCALE_PANEL.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後重啟手機面板（不影響背景服務與監看），再用 Safari「加入主畫面」試用；同意後執行測試。
+- 狀態：待審

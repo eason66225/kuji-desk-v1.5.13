@@ -87,8 +87,11 @@ async function refresh() {
   try {
     last = await api('state');
     render();
+    $('#status').classList.remove('offline');
   } catch (e) {
-    $('#status').textContent = '連不到：' + e.message;
+    const offline = !navigator.onLine || e instanceof TypeError;   // fetch() itself failed: no network / Tailscale off
+    $('#status').textContent = offline ? '離線：請確認 Tailscale 已連線，電腦已開機。' : '連不到：' + e.message;
+    $('#status').classList.toggle('offline', offline);
   }
 }
 
@@ -168,5 +171,8 @@ setInterval(() => {
   for (const id of Object.keys(challenge)) if (challenge[id] && screens[id]) screen(id, true);
 }, 4000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+window.addEventListener('online', refresh);
+// PWA: cache only the page shell (see sw.js); account data and actions always go to the PC.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 refresh();
 setInterval(() => { if (!document.hidden && !busy) refresh(); }, 5000);

@@ -59,7 +59,11 @@
    ```
 
    第一次執行時，Tailscale 可能會要求你到管理後台開啟 HTTPS 憑證，照它給的連結開啟即可。
-3. iPhone 打開 Tailscale App 並連線，再用 Safari 開 `tailscale serve status` 顯示的 `https://….ts.net/` 網址，可以加入主畫面。
+3. iPhone 打開 Tailscale App 並連線，再用 Safari 開 `tailscale serve status` 顯示的 `https://….ts.net/` 網址。
+4. **安裝成 App（PWA）**：Safari 分享鈕 →「加入主畫面」。之後從主畫面圖示開啟會是全螢幕，沒有網址列。
+   - 只快取頁面外殼（HTML、JS、CSS、圖示），所以電腦或 Tailscale 離線時，仍會打開面板並顯示「離線」，不會出現 Safari 錯誤頁。
+   - 帳號狀態、操作、截圖與點擊**一律即時連到電腦**，不快取、不離線排隊、不重送。
+   - 建議在 Tailscale App 開啟「隨選連線 VPN（On Demand）」，打開面板時會自動連線。
 
 停止發布：`tailscale serve --https=443 off`。面板程式直接關掉就好，背景服務和隊伍都不受影響。
 

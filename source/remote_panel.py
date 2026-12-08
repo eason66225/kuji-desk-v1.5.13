@@ -39,7 +39,10 @@ TAP_GAP_SECONDS = 1.5   # one relayed tap at a time per account
 BODY_TEXT = "document.body ? document.body.innerText : ''"
 STATIC = Path(__file__).resolve().with_name('remote')
 FILES = {'/':('index.html', 'text/html'), '/app.js':('app.js', 'text/javascript'),
-         '/style.css':('style.css', 'text/css')}
+         '/style.css':('style.css', 'text/css'), '/sw.js':('sw.js', 'text/javascript'),
+         '/manifest.webmanifest':('manifest.webmanifest', 'application/manifest+json'),
+         '/icon-180.png':('icon-180.png', 'image/png'), '/icon-192.png':('icon-192.png', 'image/png'),
+         '/icon-512.png':('icon-512.png', 'image/png'), '/icon-maskable-512.png':('icon-maskable-512.png', 'image/png')}
 ACCOUNT_FIELDS = ('id', 'label', 'phase', 'phaseLabel', 'note', 'queueAhead', 'queueNo', 'opened',
                   'canInspect', 'canStart', 'canStop', 'canRequeue', 'canRefresh')
 
@@ -113,7 +116,8 @@ class RemotePanel:
 
     async def static(self, request):
         name, kind = FILES[request.path]
-        return web.Response(body=(STATIC / name).read_bytes(), content_type=kind, charset='utf-8')
+        charset = None if kind.startswith('image/') else 'utf-8'
+        return web.Response(body=(STATIC / name).read_bytes(), content_type=kind, charset=charset)
 
     async def state(self, request):
         status, body = await self.service('state')

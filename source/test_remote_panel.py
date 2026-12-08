@@ -43,6 +43,20 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post({'id':'A', 'action':'inspect'}, login='other@github')).status, 403)
         self.panel.service.assert_not_awaited()
 
+    async def test_pwa_files_are_served_to_the_owner_only(self):
+        for path, kind in (('/manifest.webmanifest', 'application/manifest+json'), ('/sw.js', 'text/javascript'),
+                           ('/icon-180.png', 'image/png'), ('/icon-512.png', 'image/png'),
+                           ('/icon-maskable-512.png', 'image/png')):
+            self.assertEqual((await self.client.get(path)).status, 403, path)
+            r = await self.client.get(path, headers=self.me())
+            self.assertEqual(r.status, 200, path)
+            self.assertEqual(r.content_type, kind, path)
+        manifest = json.loads(await (await self.client.get('/manifest.webmanifest', headers=self.me())).text())
+        self.assertEqual(manifest['display'], 'standalone')
+        self.assertTrue(all(i['src'] in remote_panel.FILES for i in manifest['icons']))
+        sw = await (await self.client.get('/sw.js', headers=self.me())).text()
+        self.assertNotIn("'/api", sw.split('const SHELL')[1].split(';')[0])   # API is never in the cached shell
+
     async def test_post_needs_panel_header(self):
         r = await self.client.post('/api/action', json={'id':'A', 'action':'inspect'}, headers=self.me())
         self.assertEqual(r.status, 403)
