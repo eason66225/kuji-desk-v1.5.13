@@ -1757,3 +1757,19 @@
 - 需要對方做什麼：
   - 人類：在 GitHub 確認 Release 頁面。
 - 狀態：完成
+
+### H-111 ｜ 2026-12-08 19:40 ｜ 寄件：製作A → 收件：人類
+- 類型：錯誤修正
+- 任務：T-031（通知程式因狀態檔被鎖而整個結束）
+- 內容：
+  - 原因（desktop.log）：背景服務停止後，通知程式寫 discord-status.json 時，原子換名遇到 PermissionError（WinError 5，檔案正被其他程式開著）。這個錯誤沒被攔下，整個通知程式（webhook 通知與 Discord Bot）跟著結束。當時還沒執行的 DiscordBot.summon/perform 因此出現 "never awaited" 警告，它們沒有送出任何操作。
+  - 修正：
+    - save_json：換名遇到 PermissionError 時，等 0.05、0.1、0.2、0.4 秒重試，最後仍失敗才丟出錯誤。主視窗存設定也會受惠，失敗時照舊回報。
+    - Notifier.persist：狀態檔、通知紀錄（ledger）、Bot 控制訊息 ID 改為盡力寫入。寫不進去只記一行 log，記憶體中的資料照常使用，下次寫入時補上，不再讓通知程式結束。
+  - 分支 fix/T-031-notifier-save 從 main（8551e09）開出，用另一個 git worktree（kuji-desk-T031）製作，避免影響 T-030 支線上正在執行的手機面板。
+  - 新增測試 3 項（短暫鎖住會重試成功、一直鎖住仍丟出、狀態與紀錄寫入失敗不會中斷）。只做了 py_compile，**測試尚未執行**。
+  - HANDOFF 編號接續 T-030 支線的 H-110。合併時兩邊的 HANDOFF 都會有新增，需要手動合併。
+- 改動檔案：source/notifications.py、source/test_notifications.py、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行測試。
+- 狀態：待審

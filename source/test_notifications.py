@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 import aiohttp
-from notifications import Notifier, event_key, payload_for, send_webhook, validate_webhook
+from notifications import Notifier, event_key, payload_for, save_json, send_webhook, validate_webhook
 
 
 ACCOUNT={'id':'A','label':'帳號 A','phase':'ready','target':{'id':'94C35B3D5257C400','seq':338},
@@ -126,6 +126,44 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
                 await Notifier(folder).process([ACCOUNT],config,None)
                 await Notifier(folder).process([ACCOUNT],config,None)
                 self.assertEqual(send.await_count,1)
+
+
+
+class LockedFileTests(unittest.TestCase):
+    """T-031: WinError 5 on the atomic rename (file briefly open elsewhere) must not stop the notifier."""
+
+    def test_save_json_retries_a_briefly_locked_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'discord-status.json'
+            real = Path.replace
+            calls = []
+            def flaky(self, dest):
+                calls.append(dest)
+                if len(calls) < 3:
+                    raise PermissionError(5, '存取被拒。')
+                return real(self, dest)
+            with patch.object(Path, 'replace', flaky), patch('notifications.time.sleep') as sleep:
+                save_json(target, {'ok': True})
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(json.loads(target.read_text(encoding='utf-8')), {'ok': True})
+
+    def test_save_json_still_raises_when_the_lock_never_clears(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(Path, 'replace', side_effect=PermissionError(5, '存取被拒。')),                     patch('notifications.time.sleep'):
+                with self.assertRaises(PermissionError):
+                    save_json(Path(folder) / 'discord.json', {}, delays=(0.01,))
+
+    def test_status_report_and_ledger_survive_a_locked_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            worker = Notifier(folder)
+            with patch('notifications.save_json', side_effect=PermissionError(5, '存取被拒。')):
+                worker.report(last_error='背景服務未回應')
+                self.assertFalse(worker.persist(worker.ledger_path, {'k': 1}))
+                self.assertFalse(worker.save(Path(folder) / 'discord-control.json', {}))
+            self.assertEqual(worker.status['last_error'], '背景服務未回應')
+            worker.report(last_error=None)
+            self.assertIsNone(json.loads((Path(folder) / 'discord-status.json').read_text(encoding='utf-8'))['last_error'])
 
 
 class CloudflareDelayTests(unittest.IsolatedAsyncioTestCase):

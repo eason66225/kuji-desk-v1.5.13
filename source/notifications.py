@@ -29,14 +29,26 @@ def cloudflare_event_key(account):
                         if e.get('message') == CLOUDFLARE_NOTICE), 'current')
     return f'{account.get("id")}:cloudflare:{detected_at}'
 
-def save_json(path, value):
+SAVE_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4)
+
+
+def save_json(path, value, delays=SAVE_RETRY_DELAYS):
+    """Atomic write. On Windows the final rename fails with PermissionError (WinError 5) while
+    another process (the main window, antivirus, indexer) has the target open, so retry briefly."""
     path = Path(path)
     temp = path.with_suffix('.tmp')
     with temp.open('w', encoding='utf-8') as f:
         json.dump(value, f, ensure_ascii=False, indent=2)
         f.flush()
         os.fsync(f.fileno())
-    temp.replace(path)
+    for delay in (*delays, None):
+        try:
+            temp.replace(path)
+            return
+        except PermissionError:
+            if delay is None:
+                raise
+            time.sleep(delay)
 
 
 def validate_webhook(value):
@@ -150,7 +162,17 @@ class Notifier:
     def report(self, **values):
         self.status.update(values)
         self.status['checked_at'] = round(time.time()*1000)
-        save_json(self.runtime / 'discord-status.json', self.status)
+        self.persist(self.runtime / 'discord-status.json', self.status)
+
+    def persist(self, path, value):
+        """Best-effort save for files the notifier owns. A file that stays locked must not stop
+        notifications: the in-memory copy stays current and the next save writes it."""
+        try:
+            save_json(path, value)
+            return True
+        except OSError as e:
+            print(f'notifier: could not save {Path(path).name}: {e}', flush=True)
+            return False
 
     def settings(self):
         try:
@@ -167,7 +189,7 @@ class Notifier:
             return 'invalid'
 
     def save(self, path, value):
-        save_json(path, value)
+        return self.persist(path, value)
 
     async def local_api(self, path, data=None):
         """Same local API and session token as the main window; never another host."""
@@ -255,10 +277,10 @@ class Notifier:
                         continue
                 self.ledger[key] = {'state': 'reserved', 'at': round(time.time() * 1000)}
                 self.ledger = dict(list(self.ledger.items())[-4000:])
-                save_json(self.ledger_path, self.ledger)
+                self.persist(self.ledger_path, self.ledger)
                 result = await send_webhook(session, config['webhook_url'], payload_for(account, event_type=event_type))
                 self.ledger[key].update(state='sent' if result['ok'] else 'unconfirmed')
-                save_json(self.ledger_path, self.ledger)
+                self.persist(self.ledger_path, self.ledger)
                 if result['ok']:
                     self.report(last_success_at=round(time.time()*1000), last_error=None,
                                 last_event=f'{account.get("label",account.get("id"))}：{event_type}',
