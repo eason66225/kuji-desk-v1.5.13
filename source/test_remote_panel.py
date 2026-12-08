@@ -419,7 +419,7 @@ class Console(unittest.IsolatedAsyncioTestCase):
         [data] = self.sent()
         self.assertEqual((data['id'], data['action'], data['source']), ('A', 'start', 'remote'))
         self.assertEqual((data['count'], data['minSeconds'], data['maxSeconds']), (12, 3.0, 6.0))
-        self.assertEqual((data['requeuePrizes'], data['requeueAhead'], data['inventorySeconds']), (['D'], 30, 240))
+        self.assertEqual((data['requeuePrizes'], data['requeueAhead'], data['inventorySeconds']), (['D賞'], 30, 240))   # same label rule as the main window
         self.assertFalse(data['entryRefresh'])
         self.assertEqual(data['url'], LIST)
 
@@ -469,7 +469,7 @@ class Console(unittest.IsolatedAsyncioTestCase):
         r = await self.post('settings', {**SAVED, 'count':'20', 'requeuePrizes':'A, B', 'requeueAhead':''})
         self.assertEqual(r.status, 200)
         saved = json.loads((self.runtime / 'ui-settings.json').read_text(encoding='utf-8'))
-        self.assertEqual((saved['count'], saved['requeuePrizes'], saved['requeueAhead']), (20, ['A', 'B'], None))
+        self.assertEqual((saved['count'], saved['requeuePrizes'], saved['requeueAhead']), (20, ['A賞', 'B賞'], None))
         sent = self.sent()
         self.assertEqual([d['id'] for d in sent], ['A', 'C'])   # B has no settings yet, as in the main window
         self.assertTrue(all(d['action'] == 'config' and d['url'] == LIST and d['count'] == 20 for d in sent))

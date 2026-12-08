@@ -217,7 +217,7 @@ class RemotePanel:
                 return web.json_response({'error':f'確認已過期，請重新按{ACTIONS[command]}。'}, status=400)
             self.confirms.pop(ident, None)   # one use only
             payload['confirmed'] = True
-        timeout = 45
+        extra = {}
         if command == 'label':
             label = str(data.get('label') or '').strip()[:24]
             if not label:
@@ -238,8 +238,8 @@ class RemotePanel:
                 return web.json_response({'error':f'{ident}：{error}'}, status=400)
             payload = {**settings, **payload}
             if command == 'open':
-                timeout = 190   # opening Chrome and the site can take minutes, as in the main window
-        status, body = await self.service('action', payload, timeout=timeout)
+                extra['timeout'] = 190   # opening Chrome and the site can take minutes, as in the main window
+        status, body = await self.service('action', payload, **extra)
         if status != 200:
             return web.json_response({'error':body.get('error') or '操作失敗。'}, status=status or 502)
         reply = {'ok':True, 'message':f'{ident} {ACTIONS[command]}：已送出。'}
