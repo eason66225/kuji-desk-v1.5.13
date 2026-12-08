@@ -41,7 +41,7 @@ from account import Account
 
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡、ui_client.py 的 VERSION 與 native_ui.py 的 UI_VERSION。
-VERSION = '1.5.65'
+VERSION = '1.5.66'
 REMOTE_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'api_inventory':'查詢配率', 'reload':'重整頁面'}
 DISCORD_ACTIONS = REMOTE_ACTIONS   # T-033: the Discord bot and the phone panel share one whitelist
 REMOTE_SOURCES = {'discord':' Discord 遙控', 'remote':'手機面板遙控'}   # event text: 收到{name}：…

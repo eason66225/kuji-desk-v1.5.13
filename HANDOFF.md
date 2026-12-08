@@ -2014,3 +2014,20 @@
 - 需要對方做什麼：
   - 人類：在 iPhone 試即時畫面與 Discord 遙控；決定是否推送 main 並發布。
 - 狀態：完成（待本人實測）
+
+### H-121 ｜ 2026-12-08 22:50 ｜ 寄件：製作A → 收件：人類
+- 類型：功能
+- 任務：T-035（即時畫面可放大操作）
+- 內容：
+  - 依本人「iPhone 上的畫面可以讓我放大來操作畫面」：
+    - remote/index.html 新增全螢幕檢視（#viewer），上方有「還原」「關閉」。
+    - remote/app.js 用 Pointer Events 做兩指縮放（1～6 倍，以兩指中點為中心）、單指拖曳（限制在畫面內）、點兩下在 1 倍與 2.5 倍之間切換。Safari 本身的頁面縮放在檢視器開著時會擋掉。
+    - 驗證頁單點會呼叫原本的 tap()，座標用放大後圖片的 getBoundingClientRect 換算，伺服器端驗證頁檢查不變。不是驗證頁時不送任何點擊（範圍與 T-030 相同）。
+    - 即時畫面的 img 會移進檢視器，影格持續更新。每 5 秒的卡片重整不會把它搬回卡片。
+  - Python 程式沒有改，只改 remote/ 三個檔案與版本號；版本 1.5.66。
+  - 驗證：只做了 JS 語法檢查。**放大、拖曳與點擊位置都還沒在 iPhone 上實測**；手勢沒有自動化測試。
+  - 頁面檔打包在 EXE 裡，要換版到 1.5.66 手機才看得到。
+- 改動檔案：source/remote/app.js、source/remote/index.html、source/remote/style.css、source/manager.py、source/ui_client.py、source/native_ui.py（版本號）、source/TAILSCALE_PANEL.md、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定換版時機（換版會讓背景服務停約 40 秒）。
+- 狀態：待審

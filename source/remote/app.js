@@ -66,12 +66,17 @@ function card(a) {
       el('td', {}, Number.isInteger(p.remaining) && pool ? (p.remaining / pool * 100).toFixed(1) + '%' : '—')))));
   }
   const view = views[a.id];
-  if (view) {
-    node.append(el('p', { class: 'hint' }, view.challenge
-      ? 'Cloudflare 驗證畫面：點圖片上的驗證框，會在電腦的 Chrome 點同一個位置。'
-      : (view.url ? '● 即時畫面' : '連線中…')));
+  if (view && !view.full) {
+    node.append(el('div', { class: 'hint-row' },
+      el('p', { class: 'hint' }, view.challenge
+        ? 'Cloudflare 驗證畫面：點圖片上的驗證框，會在電腦的 Chrome 點同一個位置。'
+        : (view.url ? '● 即時畫面（點圖片可放大）' : '連線中…')),
+      el('button', { type: 'button', class: 'ghost small', onclick: () => openViewer(a.id) }, '放大')));
     view.img.className = view.challenge ? 'screen tappable' : 'screen';
+    view.img.style.transform = '';
     node.append(view.img);   // the same element every render, so incoming frames keep updating it
+  } else if (view) {
+    node.append(el('p', { class: 'hint' }, '● 全螢幕檢視中'));
   }
   return node;
 }
@@ -130,7 +135,10 @@ function openView(id) {
   const img = el('img', { class: 'screen', alt: `${id} Chrome 即時畫面` });
   const view = { img, url: null, challenge: false, ws: new WebSocket(`wss://${location.host}/api/live/${id}`) };
   view.ws.binaryType = 'blob';
-  img.addEventListener('click', (event) => { if (view.challenge) tap(id, event, img); });
+  img.addEventListener('click', (event) => {
+    if (view.full) return;                     // the full-screen viewer handles its own taps
+    if (view.challenge) tap(id, event, img); else openViewer(id);
+  });
   view.ws.onmessage = (event) => {
     if (views[id] !== view) return;
     if (typeof event.data !== 'string') {
@@ -146,6 +154,7 @@ function openView(id) {
       view.challenge = msg.challenge;
       toast(msg.challenge ? `${id} 正在 Cloudflare 驗證，可點圖片操作。` : '');
       render();
+      if (view.full) viewer.update();
     }
     if (msg.end) toast(msg.end);
     if (msg.error) toast(msg.error, true);
@@ -163,6 +172,7 @@ function openView(id) {
 function closeView(id) {
   const view = views[id];
   if (!view) return;
+  if (view.full) viewer.close();
   delete views[id];
   if (view.ws.readyState <= 1) view.ws.close();
   if (view.url) URL.revokeObjectURL(view.url);
@@ -184,6 +194,128 @@ async function tap(id, event, img) {
     toast(e.message, true);
   }
 }
+
+// Full-screen viewer: pinch to zoom (1–6x), one finger to pan, double tap to zoom in/out.
+// On a Cloudflare check a single tap is sent as the click; the zoomed image's on-screen box is used,
+// so the position stays exact at any zoom.
+const viewer = (() => {
+  const stage = $('#viewer-stage');
+  const title = $('#viewer-title');
+  const hint = $('#viewer-hint');
+  let id = null, img = null, scale = 1, tx = 0, ty = 0;
+  const pointers = new Map();
+  let gesture = null, lastTap = 0, lastTapAt = null;
+
+  function apply() {
+    const w = img.offsetWidth, h = img.offsetHeight;
+    const W = stage.clientWidth, H = stage.clientHeight;
+    // The image is laid out centred in the stage (offset o) and transformed from its top-left corner,
+    // so its left edge on screen is o + t and its width size * scale. Centre it while it fits; otherwise
+    // keep it covering the stage (left edge between room - size * scale and 0).
+    const fit = (t, size, room) => {
+      const o = (room - size) / 2;
+      if (size * scale <= room) return (room - size * scale) / 2 - o;
+      return Math.min(-o, Math.max(t, room - size * scale - o));
+    };
+    tx = fit(tx, w, W);
+    ty = fit(ty, h, H);
+    img.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+  }
+  function zoomAt(newScale, cx, cy) {
+    const box = img.getBoundingClientRect();
+    const fx = (cx - box.left) / box.width, fy = (cy - box.top) / box.height;
+    const w = img.offsetWidth, h = img.offsetHeight;
+    const s0 = scale;
+    scale = Math.min(6, Math.max(1, newScale));
+    tx += fx * w * (s0 - scale);
+    ty += fy * h * (s0 - scale);
+    apply();
+  }
+  function update() {
+    const view = views[id];
+    if (!view) return;
+    title.textContent = `${id} 即時畫面`;
+    hint.textContent = view.challenge ? 'Cloudflare 驗證：點驗證框就會在電腦上點同一個位置。' : '兩指縮放、單指拖曳、點兩下放大／還原。';
+    hint.className = view.challenge ? 'challenge' : '';
+  }
+  function open(which) {
+    const view = views[which];
+    if (!view) return;
+    if (id) close();
+    id = which; img = view.img; view.full = true;
+    scale = 1; tx = 0; ty = 0;
+    img.className = 'viewer-img';
+    stage.replaceChildren(img);
+    $('#viewer').hidden = false;
+    document.body.classList.add('viewing');
+    update();
+    requestAnimationFrame(apply);
+    render();
+  }
+  function close() {
+    if (!id) return;
+    const view = views[id];
+    if (view) view.full = false;
+    img.style.transform = '';
+    id = null; img = null;
+    pointers.clear(); gesture = null;
+    $('#viewer').hidden = true;
+    document.body.classList.remove('viewing');
+    render();
+  }
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  stage.addEventListener('pointerdown', (e) => {
+    if (!img) return;
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const [a, b] = [...pointers.values()];
+    gesture = pointers.size === 2
+      ? { pinch: true, d: dist(a, b), s: scale }
+      : { pinch: false, x: e.clientX, y: e.clientY, tx, ty, at: Date.now(), moved: false };
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!img || !pointers.has(e.pointerId) || !gesture) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (gesture.pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      zoomAt(gesture.s * dist(a, b) / gesture.d, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    } else if (!gesture.pinch) {
+      const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
+      if (Math.hypot(dx, dy) > 8) gesture.moved = true;
+      if (gesture.moved) { tx = gesture.tx + dx; ty = gesture.ty + dy; apply(); }
+    }
+  });
+  const end = (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    const g = gesture;
+    if (pointers.size > 0) {           // one finger left after a pinch: continue as a pan from here
+      const [p] = [...pointers.values()];
+      gesture = { pinch: false, x: p.x, y: p.y, tx, ty, at: 0, moved: true };
+      return;
+    }
+    gesture = null;
+    if (!g || g.pinch || g.moved || Date.now() - g.at > 400 || e.type === 'pointercancel') return;
+    const now = Date.now();
+    const near = lastTapAt && Math.hypot(e.clientX - lastTapAt.x, e.clientY - lastTapAt.y) < 30;
+    if (now - lastTap < 300 && near && !views[id]?.challenge) {
+      zoomAt(scale > 1.5 ? 1 : 2.5, e.clientX, e.clientY);
+      lastTap = 0;
+      return;
+    }
+    lastTap = now; lastTapAt = { x: e.clientX, y: e.clientY };
+    if (views[id]?.challenge) tap(id, e, img);
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  // Stop Safari's own page zoom while the viewer is open; the viewer zooms the image instead.
+  for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, (e) => { if (id) e.preventDefault(); });
+  $('#viewer-close').addEventListener('click', close);
+  $('#viewer-reset').addEventListener('click', () => { scale = 1; tx = 0; ty = 0; if (img) apply(); });
+  window.addEventListener('resize', () => { if (img) apply(); });
+  return { open, close, update };
+})();
+function openViewer(id) { viewer.open(id); }
 
 $('#refresh').addEventListener('click', refresh);
 // A phone in the pocket must not keep Chrome encoding frames: close live views when hidden, reopen on return.

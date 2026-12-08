@@ -13,7 +13,7 @@ from windows_focus import find_account_window, activate_account_window, should_m
 
 from ui_client import Client, VERSION
 from kuji_site import INVENTORY_SECONDS, validate_requeue_rules
-UI_VERSION='1.5.65'
+UI_VERSION='1.5.66'
 # Phases where stopping the service would interrupt a live website queue.
 LIVE_PHASES={'opening','submitting','waiting','ready','leaving'}
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'

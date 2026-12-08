@@ -22,7 +22,16 @@
 </header>
 <p id="toast" role="status" hidden></p>
 <main id="accounts"></main>
-<footer>只有你的 Tailscale 裝置能開啟。Cloudflare 驗證可以點截圖；輪到後的網站操作與付款仍由你在電腦上處理。</footer>
+<section id="viewer" hidden>
+  <div class="viewer-bar">
+    <strong id="viewer-title"></strong>
+    <button id="viewer-reset" type="button" class="ghost small">還原</button>
+    <button id="viewer-close" type="button" class="blue small">關閉</button>
+  </div>
+  <div id="viewer-stage"></div>
+  <p id="viewer-hint"></p>
+</section>
+<footer>只有你的 Tailscale 裝置能開啟。Cloudflare 驗證可以點即時畫面（可放大）；輪到後的網站操作與付款仍由你在電腦上處理。</footer>
 <script src="/app.js"></script>
 </body>
 </html>
