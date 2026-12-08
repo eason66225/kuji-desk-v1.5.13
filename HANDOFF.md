@@ -1953,3 +1953,21 @@
 - 需要對方做什麼：
   - 人類：在 iPhone 用面板確認操作正常；決定是否推送 main 並發布 v1.5.64。
 - 狀態：完成（待本人實測）
+
+### H-118 ｜ 2026-12-08 21:40 ｜ 寄件：製作A → 收件：人類
+- 類型：功能
+- 任務：T-033（Discord Bot 遙控加回，與 Tailscale 手機面板並存）
+- 內容：
+  - 依本人「我想把上一版的 dc 遙控器加回來，兩者並存」：從 feature/T-032-panel-autostart 開 feature/T-033-discord-and-panel。
+  - 從 23dd24d 還原 discord_bot.py、test_discord_bot.py、DISCORD_REMOTE.md，內容未改。
+  - notifications.py：通知程序同時跑 DiscordBot.run 與手機面板，結束時兩個都取消。還原 bot_signature 與 poll 內的 bot.update_status；沒開 Webhook、但 Bot 開著時，poll 照舊每秒讀狀態。
+  - manager.py：REMOTE_ACTIONS 為唯一白名單，DISCORD_ACTIONS 指向同一份。source 是 discord 或 remote 時都會檢查，事件分別寫「收到 Discord 遙控：…」或「收到手機面板遙控：…」。
+  - native_ui.py：設定視窗恢復 Bot 區塊（權杖、頻道、使用者 ID、邀請網址、狀態），下方保留手機面板狀態；儲存時恢復保存 bot_* 欄位。視窗高度 950 改為 1010。**新版面尚未實際看過**。
+  - 已確認 Runtime 的 discord.json 仍保有 bot_* 欄位（只檢查欄位名稱，未讀取值），1.5.64 期間沒有被刪。
+  - 版本 1.5.65。CHANGELOG、README、source/README、ARCHITECTURE、AI_CONTEXT、AGENTS 目錄樹、TAILSCALE_PANEL.md 已同步。
+  - 測試：test_notifications 的「Bot 已移除」改為「Bot 與面板並存」；test_remote_panel 加檢查兩份白名單相同。只做了 py_compile，**測試尚未執行**。
+  - 上一輪 Vercel／Firebase 雲端 PWA 的設計，本人尚未決定，未動工，也沒有指派給 Codex。
+- 改動檔案：source/discord_bot.py、source/test_discord_bot.py、source/DISCORD_REMOTE.md（還原）、source/notifications.py、source/manager.py、source/native_ui.py、source/ui_client.py、source/test_notifications.py、source/test_remote_panel.py、source/TAILSCALE_PANEL.md、source/README.md、source/ARCHITECTURE.md、source/AI_CONTEXT.md、README.md、CHANGELOG.md、AGENTS.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行測試，再決定是否換版到 1.5.65。
+- 狀態：待審

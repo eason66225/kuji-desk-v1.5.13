@@ -201,9 +201,18 @@ class PanelHostTests(unittest.IsolatedAsyncioTestCase):
                 spawn_notifier(folder)
                 popen.assert_called_once()
 
-    def test_discord_bot_is_gone(self):
-        import importlib.util
-        self.assertIsNone(importlib.util.find_spec('discord_bot'))
+    async def test_bot_and_panel_run_side_by_side(self):
+        with tempfile.TemporaryDirectory() as folder:
+            worker = Notifier(folder)
+            bot_run, panel = AsyncMock(), AsyncMock()
+            worker.panel = panel
+            worker.poll = AsyncMock()
+            with patch('discord_bot.DiscordBot') as bot:
+                bot.return_value.run = bot_run
+                await worker.run()
+            bot_run.assert_awaited_once()
+            panel.assert_awaited_once()
+            self.assertIs(worker.bot, bot.return_value)
 
 
 class CloudflareDelayTests(unittest.IsolatedAsyncioTestCase):

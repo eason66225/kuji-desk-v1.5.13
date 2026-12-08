@@ -216,6 +216,7 @@ class Helpers(unittest.TestCase):
     def test_actions_match_the_service_whitelist(self):
         import manager
         self.assertEqual(remote_panel.ACTIONS, manager.REMOTE_ACTIONS)
+        self.assertEqual(manager.DISCORD_ACTIONS, manager.REMOTE_ACTIONS)   # T-033: one whitelist for both remotes
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 # Tailscale 手機面板
 
-> T-030 試做，T-032（v1.5.64）正式採用，**取代 Discord Bot 遙控**。Discord 只保留 Webhook 通知。
+> T-030 試做，T-032（v1.5.64）正式採用並自動啟動；T-033（v1.5.65）起**與 Discord Bot 遙控並存**。
 > 程式：`remote_panel.py`、`remote/`（頁面）；由通知程序 `notifications.py` 自動啟動，`desktop.py --remote-panel` 可單獨執行。測試：`test_remote_panel.py`。
 
 ## 1. 一句話
@@ -17,7 +17,7 @@
         │  加上 Tailscale-User-Login 標頭（你的登入帳號）
         ▼
  手機面板 remote_panel.py（只聽 127.0.0.1:18767）
-        │  ① 本機 API 127.0.0.1:18766（跟主視窗用同一套）
+        │  ① 本機 API 127.0.0.1:18766（跟主視窗、Discord Bot 用同一套）
         │  ② 看畫面：本機 CDP 19231～19233，截圖；Cloudflare 驗證頁才轉送你的點擊
         ▼
  背景服務／專用 Chrome A／B／C
@@ -30,7 +30,7 @@
 ## 3. 安全界線
 
 - 只接受 Tailscale 標記為**這台電腦登入的同一個 Tailscale 帳號**的請求；其他帳號，或直接從本機開 18767 的請求（沒有 `Tailscale-User-Login` 標頭），一律回 403。
-- 可以做的操作：查看、開始、停止、離箱、配率、重整。開啟、設定、改名、關服務都不行。
+- 可以做的操作和 Discord 遙控完全一樣：查看、開始、停止、離箱、配率、重整。開啟、設定、改名、關服務都不行。
 - 離箱要在 60 秒內再按一次確認，每個確認碼只能用一次。
 - POST 請求必須帶 `X-Kuji-Remote: 1` 標頭，防止別的網頁誘導你的瀏覽器送出操作。
 - 回傳給手機的資料會先精簡：不含完整網址、設定、事件紀錄或 token；服務的 token 只留在電腦上。
@@ -63,12 +63,18 @@
 
 停止發布：`tailscale serve --https=443 off`。關掉發布或結束面板，背景服務和隊伍都不受影響。
 
-## 5. 為什麼取代 Discord Bot 遙控
+## 5. 和 Discord Bot 遙控並存
 
-- 面板能做 Bot 的全部 6 種操作，另外還能看 Chrome 截圖、點 Cloudflare 驗證（2026-12-08 在 iPhone 實測通過）。
-- 不用 Bot 權杖，也不必一直連著 Discord Gateway；少一個會讓通知程序出錯的元件。
-- 通知仍走 Discord Webhook，兩者分工：**Discord 通知你，手機面板讓你操作**。
-- 舊版存在 `discord.json` 的 `bot_*` 欄位（含 Bot 權杖）已不再使用，下次在設定視窗按儲存時會刪除。頻道裡舊的遙控訊息按鈕已失效，可以手動刪除；建議也到 Discord Developer Portal 重設或刪除該 Bot 的權杖。
+| | Discord Bot | Tailscale 面板 |
+|---|---|---|
+| 手機要裝 | Discord | Tailscale |
+| 通知 | 有（Webhook 通知與遙控卡片） | 沒有，通知靠 Discord |
+| 操作 | 6 種按鈕 | 同樣 6 種按鈕 |
+| 看 Chrome 畫面 | 不行 | 可以（截圖） |
+| 點 Cloudflare 驗證 | 不行，要回電腦 | 可以（點截圖） |
+| 依賴 | Discord 正常、Bot 權杖 | Tailscale 連線 |
+
+兩者在同一個通知程序裡跑，共用同一份操作白名單；服務的事件紀錄會分別寫「收到 Discord 遙控」或「收到手機面板遙控」。
 
 ## 6. 怎麼點驗證
 

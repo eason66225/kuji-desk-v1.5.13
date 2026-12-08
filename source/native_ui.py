@@ -13,7 +13,7 @@ from windows_focus import find_account_window, activate_account_window, should_m
 
 from ui_client import Client, VERSION
 from kuji_site import INVENTORY_SECONDS, validate_requeue_rules
-UI_VERSION='1.5.64'
+UI_VERSION='1.5.65'
 # Phases where stopping the service would interrupt a live website queue.
 LIVE_PHASES={'opening','submitting','waiting','ready','leaving'}
 BG='#10151c'; PANEL='#18212c'; TEXT='#eef3f8'; MUTED='#a0aec0'; LIME='#d7f896'
@@ -279,9 +279,9 @@ class NativeUI:
             config = {}
         dialog = tk.Toplevel(self.root)
         self.discord_dialog = dialog
-        dialog.title('Discord 通知與手機面板')
+        dialog.title('Discord 通知與手機遙控設定')
         dialog.configure(bg=PANEL)
-        dialog.geometry('680x950')
+        dialog.geometry('680x1010')
         dialog.resizable(False, False)
         dialog.transient(self.root)
 
@@ -351,7 +351,56 @@ class NativeUI:
         tk.Entry(rep_row, textvariable=repeat_seconds, width=6, bg=BG, fg=TEXT, insertbackground=TEXT, relief='flat').pack(side='left', padx=4, ipady=4)
         self.label(rep_row, '秒提醒一次，最短 10 秒）', color=MUTED).pack(side='left')
 
-        # T-032: the phone remote is the Tailscale panel (runs with the notifier); Discord only notifies.
+        # T-025: phone remote through a Discord bot (outbound Gateway only; no web panel exposed).
+        bot_enabled = tk.BooleanVar(value=config.get('bot_enabled', False))
+        bot_token = tk.StringVar(value=config.get('bot_token', ''))
+        bot_channel = tk.StringVar(value=config.get('bot_channel_id', ''))
+        bot_owner = tk.StringVar(value=config.get('bot_owner_id', ''))
+        bot_frame = tk.LabelFrame(body, text=' 手機遙控（Discord Bot） ', bg=PANEL, fg=MUTED, font=('Microsoft JhengHei UI', 10), padx=12, pady=8)
+        bot_frame.pack(fill='x', pady=8)
+        tk.Checkbutton(bot_frame, text='啟用手機遙控（重新查看／開始監看／停止／離箱）', variable=bot_enabled, bg=PANEL, fg=TEXT, selectcolor=BG,
+                       activebackground=PANEL, activeforeground=TEXT, font=('Microsoft JhengHei UI', 10)).pack(anchor='w', pady=2)
+        for text, var, secret in (('Bot 權杖（Token）：', bot_token, True), ('控制頻道 ID：', bot_channel, False),
+                                  ('你的 Discord 使用者 ID（只有這個人能按）：', bot_owner, False)):
+            row = tk.Frame(bot_frame, bg=PANEL)
+            row.pack(fill='x', pady=2)
+            self.label(row, text, color=MUTED).pack(side='left')
+            tk.Entry(row, textvariable=var, show='•' if secret else '', bg=BG, fg=TEXT, insertbackground=TEXT,
+                     relief='flat', font=('Segoe UI', 10)).pack(side='left', fill='x', expand=True, ipady=4, padx=(6, 0))
+
+        def invite():
+            from discord_bot import BotConfigError, invite_url
+            try:
+                url = invite_url(bot_token.get())
+            except BotConfigError as error:
+                messagebox.showerror('Discord 設定', str(error), parent=dialog)
+                return
+            dialog.clipboard_clear()
+            dialog.clipboard_append(url)
+            import webbrowser
+            webbrowser.open(url)
+            self.notice.set('已複製邀請網址並用瀏覽器開啟；選你的伺服器後按「授權」。')
+
+        invite_row = tk.Frame(bot_frame, bg=PANEL)
+        invite_row.pack(fill='x', pady=(4, 2))
+        self.button(invite_row, '🔗 產生邀請網址', invite).pack(side='left')
+        self.label(invite_row, '貼上權杖後按這裡，把 Bot 邀請進你的伺服器（會複製網址並開啟瀏覽器）。',
+                   size=9, color=MUTED).pack(side='left', padx=(8, 0))
+        try:
+            bot_state = json.loads((self.runtime / 'discord-status.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            bot_state = {}
+        if not config.get('bot_enabled'):
+            bot_text = '遙控狀態：未啟用'
+        elif bot_state.get('bot_error'):
+            bot_text = '遙控狀態：' + str(bot_state['bot_error'])[:120]
+        else:
+            bot_text = '遙控狀態：' + ('已連線，控制訊息在指定頻道' if bot_state.get('bot_connected') else '連線中…')
+        self.label(bot_frame, bot_text, size=9, color=MUTED).pack(anchor='w', pady=(4, 0))
+        self.label(bot_frame, '權杖等同 Bot 密碼，只存在這台電腦，勿分享。輪到後的抽籤與付款仍需在電腦上由你操作。',
+                   size=9, color=MUTED).pack(anchor='w', pady=(2, 0))
+
+        # T-032/T-033: the Tailscale phone panel runs with the notifier, next to the Discord bot.
         try:
             worker_state = json.loads((self.runtime / 'discord-status.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
@@ -365,7 +414,7 @@ class NativeUI:
         else:
             panel_text = '狀態：未啟動（需要安裝並登入 Tailscale）'
         self.label(panel_frame, panel_text, size=9, color=MUTED).pack(anchor='w')
-        self.label(panel_frame, '手機要先開 Tailscale；查看、開始、停止、離箱、配率、看畫面與 Cloudflare 驗證都在面板上操作。說明見 TAILSCALE_PANEL.md。',
+        self.label(panel_frame, '和 Discord 遙控並存。手機先開 Tailscale；面板另外可以看畫面、點 Cloudflare 驗證。說明見 TAILSCALE_PANEL.md。',
                    size=9, color=MUTED, wraplength=520, justify='left').pack(anchor='w', pady=(2, 0))
 
         self.label(body, '設定只儲存在這台電腦；儲存後立即生效，不會中斷排隊。', size=9, color=MUTED).pack(anchor='w', pady=(8, 12))
@@ -394,10 +443,16 @@ class NativeUI:
                     'cloudflare_popup': cloudflare_popup.get(),
                     'ahead_threshold': threshold, 'repeat_enabled': repeat.get(), 'repeat_seconds': seconds}
 
+        def bot_values():
+            from discord_bot import bot_config
+            value = {'bot_enabled': bot_enabled.get(), 'bot_token': bot_token.get().strip(),
+                     'bot_channel_id': bot_channel.get().strip(), 'bot_owner_id': bot_owner.get().strip()}
+            bot_config(value)  # Raises a readable error when enabled with bad fields.
+            return value
+
         def save():
             try:
-                kept = {k: v for k, v in config.items() if not k.startswith('bot_')}  # T-032: drop the old bot token
-                value = {**kept, **values()}
+                value = {**config, **values(), **bot_values()}
                 save_json(self.runtime / 'discord.json', value)
                 spawn_notifier(self.runtime)
             except Exception as error:

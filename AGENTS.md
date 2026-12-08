@@ -99,7 +99,7 @@
 ├── KujiDesk.exe     ← v1.5.13 保存檔，**不可覆蓋、不可刪除**
 ├── SHA256SUMS.txt   ← 上述 EXE 的校驗值
 ├── source/          ← 製作A 專屬（程式碼、測試、歷史備份、研究工具）
-│   ├── desktop.py manager.py kuji_site.py account*.py native_ui.py ui_client.py notifications.py remote_panel.py remote/ …
+│   ├── desktop.py manager.py kuji_site.py account*.py native_ui.py ui_client.py notifications.py discord_bot.py remote_panel.py remote/ …
 │   ├── AGENTS.md AI_CONTEXT.md HANDOFF.md  ← 技術規範與歷史，只讀參考
 │   └── 使用說明.md
 ├── design/          ← 設計B

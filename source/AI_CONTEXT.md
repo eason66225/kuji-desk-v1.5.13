@@ -81,7 +81,7 @@
 
 ## 開發入口與命令
 
-- （2026-12-06 起）入口 desktop.py；主視窗 native_ui.py＋ui_client.py；服務 manager.py；帳號流程 account*.py；網站常數與解析 kuji_site.py；DOM 解析 details.py；通知 notifications.py；手機面板 remote_panel.py＋remote/（由通知程序帶起，T-032 起取代 Discord Bot）。完整資料流見 ARCHITECTURE.md，命令見 README.md。
+- （2026-12-06 起）入口 desktop.py；主視窗 native_ui.py＋ui_client.py；服務 manager.py；帳號流程 account*.py；網站常數與解析 kuji_site.py；DOM 解析 details.py；通知 notifications.py＋discord_bot.py；手機面板 remote_panel.py＋remote/（由通知程序帶起，T-033 起與 Discord Bot 並存）。完整資料流見 ARCHITECTURE.md，命令見 README.md。
 - 本機使用 ../../Runtime/kuji-manager/venv/Scripts/python.exe；可攜來源依 README 建立 .venv。
 - 語法：python -m py_compile manager.py native_ui.py notifications.py details.py desktop.py build_exe.py
 - 分享打包：python build_exe.py --share，最新輸出 ../KujiDesk-share-v1.5.37/KujiDesk.exe。
