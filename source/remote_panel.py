@@ -1,8 +1,9 @@
-"""Tailscale phone panel (T-030 experiment).
+"""Tailscale phone panel (T-030; runs inside the notifier companion process since T-032).
 
-A small separate process on 127.0.0.1:18767. `tailscale serve` publishes it to your own tailnet over
+A small web app on 127.0.0.1:18767, started and stopped with the notifier (see notifications.Notifier.panel);
+`--remote-panel` still runs it on its own. `tailscale serve` publishes it to your own tailnet over
 HTTPS; nothing is opened to the internet. It never touches the running background service directly:
-it calls the same local API as the main window and the Discord bot, with the same small set of actions,
+it calls the same local API as the main window, with a small set of actions (manager.REMOTE_ACTIONS),
 and it can show a screenshot of each account's Chrome page. The only click it ever sends is the person's
 own tap on that screenshot, and only while the page is a Cloudflare check (re-read right before clicking).
 
@@ -28,7 +29,7 @@ from cloudflare_pause import requires_cloudflare_verification
 
 PORT = 18767
 SERVICE = 'http://127.0.0.1:18766/api/'
-# Same set as the Discord remote (manager.DISCORD_ACTIONS); anything else is refused here.
+# Same set as manager.REMOTE_ACTIONS (the service checks it again); anything else is refused here.
 ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱',
            'api_inventory':'查詢配率', 'reload':'重整頁面'}
 CHROME_PORTS = {'A':19231, 'B':19232, 'C':19233}
@@ -57,16 +58,31 @@ def tailscale_exe():
     raise ValueError('找不到 tailscale.exe，請先安裝 Tailscale。')
 
 
-def tailscale_owner(run=subprocess.run):
-    """Login name of the Tailscale account this computer uses (e.g. name@github)."""
+def tailscale_identity(run=subprocess.run):
+    """(login name of the Tailscale account this computer uses, https URL of this computer in the tailnet)."""
     flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
     raw = run([tailscale_exe(), 'status', '--json'], capture_output=True, check=True, creationflags=flags).stdout
     status = json.loads(raw)
-    user = (status.get('User') or {}).get(str((status.get('Self') or {}).get('UserID')))
+    me = status.get('Self') or {}
+    user = (status.get('User') or {}).get(str(me.get('UserID')))
     login = (user or {}).get('LoginName')
     if not login:
         raise ValueError('讀不到這台電腦的 Tailscale 帳號，請先登入 Tailscale。')
-    return login
+    name = str(me.get('DNSName') or '').rstrip('.')
+    return login, (f'https://{name}/' if name else None)
+
+
+def tailscale_owner(run=subprocess.run):
+    """Login name of the Tailscale account this computer uses (e.g. name@github)."""
+    return tailscale_identity(run)[0]
+
+
+def tailscale_installed():
+    try:
+        tailscale_exe()
+        return True
+    except ValueError:
+        return False
 
 
 def public_account(account):
@@ -134,7 +150,7 @@ class RemotePanel:
         ident, command = data.get('id'), data.get('action')
         if ident not in CHROME_PORTS or command not in ACTIONS:
             return web.json_response({'error':'手機面板不支援此操作。'}, status=400)
-        payload = {'id':ident, 'action':command}
+        payload = {'id':ident, 'action':command, 'source':'remote'}
         if command == 'requeue':
             nonce, expires = self.confirms.get(ident, (None, 0))
             if not data.get('confirm'):
@@ -269,18 +285,36 @@ class Tab:
         return px, py
 
 
-async def serve(runtime, allowed):
-    async with aiohttp.ClientSession() as session:
-        panel = RemotePanel(runtime, allowed, session)
-        runner = web.AppRunner(panel.app())
+async def start(runtime, allowed):
+    """Start the panel in the current event loop. Returns a coroutine function that stops it.
+    Raises OSError when the port is taken (for example a manually started panel)."""
+    session = aiohttp.ClientSession()
+    runner = web.AppRunner(RemotePanel(runtime, allowed, session).app())
+    try:
         await runner.setup()
         await web.TCPSite(runner, '127.0.0.1', PORT).start()
+    except BaseException:
+        await runner.cleanup()
+        await session.close()
+        raise
+
+    async def stop():
+        await runner.cleanup()
+        await session.close()
+    return stop
+
+
+async def serve(runtime, allowed):
+    stop = await start(runtime, allowed)
+    try:
         print(f'手機面板：http://127.0.0.1:{PORT}/（請用 tailscale serve 發布到自己的 tailnet）；允許：{", ".join(sorted(allowed))}', flush=True)
         await asyncio.Event().wait()
+    finally:
+        await stop()
 
 
 def main(runtime=None):
-    parser = argparse.ArgumentParser(description='Kuji Desk Tailscale 手機面板（實驗）')
+    parser = argparse.ArgumentParser(description='Kuji Desk Tailscale 手機面板（單獨執行；平常由通知程式自動啟動）')
     parser.add_argument('--runtime', default=runtime or os.environ.get('KUJI_RUNTIME')
                         or str(Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'KujiDesk'))
     parser.add_argument('--allow', action='append', help='允許的 Tailscale 登入名稱；預設為這台電腦登入的帳號')

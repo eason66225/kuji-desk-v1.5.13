@@ -41,8 +41,8 @@ from account import Account
 
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡、ui_client.py 的 VERSION 與 native_ui.py 的 UI_VERSION。
-VERSION = '1.5.63'
-DISCORD_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'api_inventory':'查詢配率', 'reload':'重整頁面'}
+VERSION = '1.5.64'
+REMOTE_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'api_inventory':'查詢配率', 'reload':'重整頁面'}
 NOTIFIER_KEEPALIVE_SECONDS = 30
 REATTACH_SECONDS = 30          # Retry taking over a still-running account Chrome after a restart or drop.
 
@@ -132,11 +132,11 @@ def create_app(manager):
         if ident not in manager.accounts:
             raise ValueError('帳號無效。')
         a = manager.accounts[ident]
-        if data.get('source') == 'discord':
-            # T-025: the phone remote may only press these four main-window buttons.
-            if command not in DISCORD_ACTIONS:
-                raise ValueError('Discord 遙控不支援此操作。')
-            a.event(f'收到 Discord 遙控：{DISCORD_ACTIONS[command]}')
+        if data.get('source') == 'remote':
+            # T-032: the Tailscale phone panel may only press these main-window buttons.
+            if command not in REMOTE_ACTIONS:
+                raise ValueError('手機面板不支援此操作。')
+            a.event(f'收到手機面板遙控：{REMOTE_ACTIONS[command]}')
         # Focusing must not wait behind queue submission or recovery locks.
         if command == 'focus':
             await asyncio.wait_for(a.focus_window(), timeout=8)

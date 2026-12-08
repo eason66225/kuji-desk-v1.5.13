@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 import aiohttp
-from notifications import Notifier, event_key, payload_for, save_json, send_webhook, validate_webhook
+import asyncio
+from notifications import Notifier, event_key, payload_for, save_json, send_webhook, spawn_notifier, validate_webhook
 
 
 ACCOUNT={'id':'A','label':'帳號 A','phase':'ready','target':{'id':'94C35B3D5257C400','seq':338},
@@ -164,6 +165,45 @@ class LockedFileTests(unittest.TestCase):
             self.assertEqual(worker.status['last_error'], '背景服務未回應')
             worker.report(last_error=None)
             self.assertIsNone(json.loads((Path(folder) / 'discord-status.json').read_text(encoding='utf-8'))['last_error'])
+
+
+
+class PanelHostTests(unittest.IsolatedAsyncioTestCase):
+    """T-032: the notifier hosts the Tailscale phone panel in place of the Discord bot."""
+
+    async def test_panel_starts_retries_and_stops_with_the_notifier(self):
+        with tempfile.TemporaryDirectory() as folder:
+            worker = Notifier(folder)
+            stop = AsyncMock()
+            identity = Mock(side_effect=[ValueError('讀不到這台電腦的 Tailscale 帳號'), ('me@github', 'https://pc.ts.net/')])
+            started = AsyncMock(return_value=stop)
+            with patch('remote_panel.tailscale_identity', identity), patch('remote_panel.start', started):
+                task = asyncio.create_task(worker.panel(retry=0))
+                for _ in range(50):
+                    await asyncio.sleep(0)
+                    if worker.status.get('panel_running'):
+                        break
+                self.assertTrue(worker.status['panel_running'])
+                self.assertEqual(worker.status['panel_url'], 'https://pc.ts.net/')
+                started.assert_awaited_once_with(Path(folder), ['me@github'])
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            stop.assert_awaited_once()
+            self.assertFalse(worker.status['panel_running'])
+
+    def test_spawn_needs_webhook_settings_or_tailscale(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch('notifications.subprocess.Popen') as popen,                     patch('remote_panel.tailscale_installed', return_value=False):
+                spawn_notifier(folder)
+                popen.assert_not_called()
+            with patch('notifications.subprocess.Popen') as popen,                     patch('remote_panel.tailscale_installed', return_value=True):
+                spawn_notifier(folder)
+                popen.assert_called_once()
+
+    def test_discord_bot_is_gone(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec('discord_bot'))
 
 
 class CloudflareDelayTests(unittest.IsolatedAsyncioTestCase):

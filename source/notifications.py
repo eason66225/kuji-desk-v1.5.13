@@ -157,7 +157,6 @@ class Notifier:
         self.uncertain_since = {}
         self.cloudflare_since = {}
         self.accounts = []
-        self.bot = None
 
     def report(self, **values):
         self.status.update(values)
@@ -180,13 +179,6 @@ class Notifier:
         except (OSError, ValueError):
             return {}
         return value if isinstance(value, dict) else {}
-
-    def bot_signature(self):
-        from discord_bot import bot_config, BotConfigError
-        try:
-            return json.dumps(bot_config(self.settings()), sort_keys=True)
-        except BotConfigError:
-            return 'invalid'
 
     def save(self, path, value):
         return self.persist(path, value)
@@ -295,16 +287,11 @@ class Notifier:
         return bool(state.get('version')) and state.get('version') != VERSION
 
     async def poll(self):
-        """Read /api/state while webhooks or the bot are on; webhook handling is unchanged."""
+        """Read /api/state: webhooks need it, and a new service version means this process must exit
+        (it also hosts the phone panel, which has to follow the new version even with webhooks off)."""
         while not self.stop:
             try:
-                settings = self.settings()
                 config = self.config()
-                bot_on = bool(settings.get('bot_enabled'))
-                if not config and not bot_on:
-                    self.report(enabled=False, connected=False)
-                    await asyncio.sleep(2)
-                    continue
                 status, state = await self.local_api('state')
                 if status != 200:
                     self.report(enabled=bool(config), connected=False)
@@ -315,27 +302,45 @@ class Notifier:
                     break
                 self.accounts = state.get('accounts', [])
                 self.report(enabled=bool(config), connected=True)
-                if self.bot is not None:
-                    await self.bot.update_status(self.session, self.accounts)
                 if config:
                     await self.process(self.accounts, config, self.session)
+                else:
+                    await asyncio.sleep(4)
             except Exception:
                 self.report(enabled=True, connected=False, poll_error='無法讀取背景服務或本機設定；系統會繼續嘗試。')
             await asyncio.sleep(1)
 
+    async def panel(self, retry=60):
+        """T-032: the Tailscale phone panel lives and dies with this process. Without Tailscale (not
+        installed, not logged in) or while the port is taken, it waits and tries again."""
+        import remote_panel
+        stop = None
+        try:
+            while not self.stop:
+                if stop is None:
+                    try:
+                        owner, url = await asyncio.to_thread(remote_panel.tailscale_identity)
+                        stop = await remote_panel.start(self.runtime, [owner])
+                        self.report(panel_running=True, panel_url=url, panel_error=None)
+                    except Exception as e:
+                        self.report(panel_running=False, panel_error=str(e)[:160] or type(e).__name__)
+                await asyncio.sleep(retry if stop is None else 5)
+        finally:
+            if stop is not None:
+                await stop()
+                self.report(panel_running=False)
+
     async def run(self):
-        from discord_bot import DiscordBot
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15),
                 headers={'User-Agent':'KujiDesk/1.2 LocalNotifications'}) as session:
             self.session = session
-            self.bot = DiscordBot(self)
-            bot = asyncio.create_task(self.bot.run(session))
+            panel = asyncio.create_task(self.panel())
             try:
                 await self.poll()
             finally:
-                bot.cancel()
+                panel.cancel()
                 try:
-                    await bot
+                    await panel
                 except (asyncio.CancelledError, Exception):
                     pass
 
@@ -360,7 +365,9 @@ def acquire_lock(runtime):
 
 
 def spawn_notifier(runtime):
-    if not (Path(runtime)/'discord.json').exists():
+    """Companion process: Discord webhook notifications and the Tailscale phone panel."""
+    from remote_panel import tailscale_installed
+    if not (Path(runtime)/'discord.json').exists() and not tailscale_installed():
         return
     probe = acquire_lock(runtime)
     if probe is None:

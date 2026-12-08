@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from aiohttp.test_utils import TestClient, TestServer
 
 import remote_panel
-from remote_panel import RemotePanel, Tab, pick_target, public_account, tailscale_owner
+from remote_panel import RemotePanel, Tab, pick_target, public_account, tailscale_identity, tailscale_owner
 
 OWNER = 'owner@github'
 BOX = 'https://on-line.1kuji.com/Form/Product/SelectBoxDetail.aspx?pid=p&lbdid=X'
@@ -79,7 +79,7 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         self.panel.service.assert_not_awaited()
         r = await self.post({'id':'B', 'action':'inspect'})
         self.assertEqual(r.status, 200)
-        self.panel.service.assert_awaited_once_with('action', {'id':'B', 'action':'inspect'})
+        self.panel.service.assert_awaited_once_with('action', {'id':'B', 'action':'inspect', 'source':'remote'})
 
     async def test_requeue_needs_single_use_confirmation(self):
         first = await (await self.post({'id':'A', 'action':'requeue'})).json()
@@ -89,7 +89,7 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         again = await (await self.post({'id':'A', 'action':'requeue'})).json()
         ok = await self.post({'id':'A', 'action':'requeue', 'confirm':again['confirm']})
         self.assertEqual(ok.status, 200)
-        self.panel.service.assert_awaited_once_with('action', {'id':'A', 'action':'requeue', 'confirmed':True})
+        self.panel.service.assert_awaited_once_with('action', {'id':'A', 'action':'requeue', 'source':'remote', 'confirmed':True})
         reuse = await self.post({'id':'A', 'action':'requeue', 'confirm':again['confirm']})
         self.assertEqual(reuse.status, 400)
         self.assertEqual(self.panel.service.await_count, 1)
@@ -167,6 +167,22 @@ class TabClick(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tab.call.await_args.args[0], 'Runtime.evaluate')
 
 
+
+class Embedded(unittest.IsolatedAsyncioTestCase):
+    async def test_start_serves_and_stop_frees_the_port(self):
+        with patch('remote_panel.PORT', 0):   # any free port; start() must not leak on success
+            stop = await remote_panel.start('unused', [OWNER])
+            await stop()
+
+    async def test_start_cleans_up_when_the_port_is_taken(self):
+        with patch('remote_panel.web.TCPSite') as site, patch('remote_panel.aiohttp.ClientSession') as session:
+            session.return_value.close = AsyncMock()
+            site.return_value.start = AsyncMock(side_effect=OSError(10048, 'in use'))
+            with self.assertRaises(OSError):
+                await remote_panel.start('unused', [OWNER])
+            session.return_value.close.assert_awaited_once()
+
+
 class Helpers(unittest.TestCase):
     def test_reload_button_only_on_box_page(self):
         for url, expected in ((BOX, True), ('https://on-line.1kuji.com/Form/Product/SelectBox.aspx?pid=p', False),
@@ -188,17 +204,18 @@ class Helpers(unittest.TestCase):
             pick_target([{**targets[2], 'webSocketDebuggerUrl':'ws://10.0.0.5:9222/x'}], BOX)
 
     def test_tailscale_owner(self):
-        status = {'Self':{'UserID':42}, 'User':{'42':{'LoginName':OWNER}, '7':{'LoginName':'someone@else'}}}
+        status = {'Self':{'UserID':42, 'DNSName':'suto.example.ts.net.'}, 'User':{'42':{'LoginName':OWNER}, '7':{'LoginName':'someone@else'}}}
         run = Mock(return_value=Mock(stdout=json.dumps(status).encode()))
         with patch('remote_panel.tailscale_exe', return_value='tailscale'):
             self.assertEqual(tailscale_owner(run), OWNER)
+            self.assertEqual(tailscale_identity(run), (OWNER, 'https://suto.example.ts.net/'))
             run.return_value = Mock(stdout=b'{"Self":{}}')
             with self.assertRaises(ValueError):
                 tailscale_owner(run)
 
-    def test_actions_match_discord_remote(self):
+    def test_actions_match_the_service_whitelist(self):
         import manager
-        self.assertEqual(remote_panel.ACTIONS, manager.DISCORD_ACTIONS)
+        self.assertEqual(remote_panel.ACTIONS, manager.REMOTE_ACTIONS)
 
 
 if __name__ == '__main__':

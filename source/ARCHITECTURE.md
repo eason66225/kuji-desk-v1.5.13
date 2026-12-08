@@ -9,8 +9,9 @@ flowchart LR
     User[本人] --> GUI[主視窗 Tk<br/>native_ui.py]
     Phone[手機 Discord] <-->|Gateway／REST，家裡主動連出| Discord[Discord]
     GUI -->|ui_client.Client<br/>Bearer token| Server[背景服務 aiohttp<br/>127.0.0.1:18766<br/>manager.py]
-    Worker[通知程序<br/>notifications.py＋discord_bot.py] -->|同一個本機 API| Server
-    Worker -->|Webhook／Bot| Discord
+    Worker[通知程序<br/>notifications.py＋remote_panel.py] -->|同一個本機 API| Server
+    Worker -->|Webhook| Discord
+    Phone[手機（Tailscale）] -->|tailscale serve HTTPS| Worker
     Server --> Acc[Account A／B／C<br/>account*.py]
     Acc -->|Playwright CDP<br/>19231～19233| Chrome[專用 Chrome A／B／C<br/>plain_chrome.py]
     Chrome -->|頁內同源 fetch／網站原有操作| Site[一番賞網站]
@@ -74,7 +75,7 @@ Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin)
 | 檔案 | 責任 |
 | --- | --- |
 | notifications.py | 輪詢服務狀態、發送 Webhook、事件去重；一般異常要持續 15 秒才判定；Cloudflare 驗證要持續 20 秒才發 DC 通知 |
-| discord_bot.py | Discord 手機遙控：在控制頻道維護一則遙控面板、處理按鈕和 `/遙控` 指令，只接受本人的使用者 ID 和指定頻道。詳見 DISCORD_REMOTE.md |
+| remote_panel.py＋remote/ | Tailscale 手機面板（127.0.0.1:18767，PWA）：狀態、6 種操作、Chrome 截圖、只在 Cloudflare 驗證頁轉送本人的點擊。只接受本機登入的 Tailscale 帳號。詳見 TAILSCALE_PANEL.md |
 
 ### 測試與保留檔
 
@@ -125,12 +126,12 @@ Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin)
 
 DC 是否送達不明時，不會自動重送。只有在明確被限速時，才依回應內容重試。
 
-## Discord 遙控
+## 手機遙控（Tailscale 面板）
 
-- 通知程序內的 `DiscordBot` 從家裡主動連到 Discord Gateway，收到按鈕事件後，轉呼叫本機 API。家裡不開任何對外連接埠。
-- 只接受設定好的本人使用者 ID 和控制頻道。按「離箱」後，要在 60 秒內再按一次確認。
-- 遙控面板每 10 秒檢查一次，如果頻道裡有比它新的訊息，就把面板重新貼到最下方。
-- 連線方式的細節請看 DISCORD_REMOTE.md。
+- T-032 起取代 Discord Bot 遙控。通知程序啟動時帶起面板，`tailscale serve` 只發布到本人的 tailnet，不對網際網路開放。
+- 只接受 `Tailscale-User-Login` 是本機登入帳號的請求；POST 要帶 `X-Kuji-Remote: 1`。按「離箱」後，要在 60 秒內再按一次確認。
+- 操作帶 `source: remote` 呼叫本機 API，服務以 `REMOTE_ACTIONS` 再檢查一次。
+- 細節請看 TAILSCALE_PANEL.md。
 
 ## 本機資料與交付界線
 
@@ -141,5 +142,5 @@ DC 是否送達不明時，不會自動重送。只有在明確被限速時，�
   - `panel-session.json`：本機 API 的憑證。
   - `profiles-plain-chrome/`：各帳號專用的 Chrome 設定檔。
 - 服務只監聽 loopback。先佔用連接埠，再發布 token，避免重複啟動時把 token 覆寫掉。
-- 不能放進 EXE、分享 ZIP 或 GitHub 的東西：所有 Runtime、登入資料、Cookie、Webhook、Bot 權杖、token 與個人執行紀錄。
+- 不能放進 EXE、分享 ZIP 或 GitHub 的東西：所有 Runtime、登入資料、Cookie、Webhook、token 與個人執行紀錄。
 - 來源、EXE、正在執行的程序和 GitHub 標籤，要分開核對。

@@ -1890,3 +1890,26 @@
   - 全套測試未執行。修正尚未換版，執行中的通知程式仍是舊版。
 - 改動檔案：HANDOFF.md
 - 狀態：待審
+
+### H-115 ｜ 2026-12-08 20:40 ｜ 寄件：製作A → 收件：人類
+- 類型：功能與合併
+- 任務：T-032（手機面板正式採用並自動啟動，移除 Discord Bot 遙控）
+- 內容：
+  - 依本人「照順序做」：
+    1. 在 main（本機）先合併 fix/T-031-notifier-save（快轉），再合併 feature/T-030-tailscale（23dd24d）。HANDOFF 衝突是兩邊各自新增紀錄，已依 ID 排序合併。尚未推送。
+    2. 從 main 開 feature/T-032-panel-autostart，在 worktree kuji-desk-T031 製作。
+  - 自動啟動：通知程序原本跑 Discord Bot 的工作，改成跑手機面板（Notifier.panel → remote_panel.start）。
+    - 讀不到 Tailscale 帳號或連接埠被占用時，每 60 秒重試。
+    - 狀態寫入 discord-status.json（panel_running／panel_url／panel_error）。
+    - poll 在沒開 Webhook 時也會讀服務版本，換版後通知程序和面板一起結束、再重新啟動。
+    - spawn_notifier：有 discord.json，或已安裝 Tailscale，就會啟動通知程序。
+  - 移除 Discord Bot：刪除 discord_bot.py、test_discord_bot.py、DISCORD_REMOTE.md。
+    - 設定視窗的 Bot 區塊改成手機面板狀態，儲存時刪掉舊的 bot_* 欄位（含 Bot 權杖）。
+    - manager.DISCORD_ACTIONS 改名為 REMOTE_ACTIONS；面板送出的操作帶 source=remote，服務會再檢查一次，並寫事件「收到手機面板遙控」。
+  - 版本：1.5.64（manager、ui_client、native_ui 三處）。CHANGELOG、README、source/README、ARCHITECTURE、AI_CONTEXT、AGENTS 目錄樹、TAILSCALE_PANEL.md 已同步更新。
+  - 測試：新增或改寫面板嵌入（啟動／停止、連接埠被占用時清理）、通知程序帶起面板（重試、停止）、啟動條件、Bot 模組已移除等測試。只做了 py_compile，**測試尚未執行**。
+  - 目前狀況：使用者正在用的仍是 1.5.63 服務，加上本工作階段手動啟動的面板（T-030 版），沒有換版，也沒有中斷監看。
+- 改動檔案：source/notifications.py、source/remote_panel.py、source/manager.py、source/native_ui.py、source/ui_client.py、source/test_notifications.py、source/test_remote_panel.py；刪除 source/discord_bot.py、source/test_discord_bot.py、source/DISCORD_REMOTE.md；文件：README.md、CHANGELOG.md、AGENTS.md、source/README.md、source/ARCHITECTURE.md、source/AI_CONTEXT.md、source/TAILSCALE_PANEL.md；SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行全套測試，再決定何時換版。換版後要關掉手動啟動的面板，交給自動啟動接手。另外，建議到 Discord Developer Portal 重設或刪除舊 Bot 的權杖。
+- 狀態：待審

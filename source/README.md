@@ -21,13 +21,14 @@ python -m venv .venv
 |---|---|
 | `desktop.py` | 開主視窗（Tk）；需要時自動啟動背景服務 |
 | `desktop.py --server` | 背景服務（本機 aiohttp，127.0.0.1:18766） |
-| `desktop.py --notifier` | 通知程序（Webhook 與 Discord 遙控） |
+| `desktop.py --notifier` | 通知程序（Webhook 通知，並帶起 Tailscale 手機面板） |
+| `desktop.py --remote-panel` | 單獨執行手機面板（127.0.0.1:18767），測試用 |
 | `desktop.py --self-test <輸出檔>` | 打包後的自我檢查：Playwright 驅動、web 資源、Tk |
 
 ## 檢查與測試
 
 ```powershell
-.venv/Scripts/python -m py_compile kuji_site.py account.py account_cloudflare.py account_queue.py account_inventory.py account_requeue.py manager.py ui_client.py native_ui.py notifications.py discord_bot.py desktop.py
+.venv/Scripts/python -m py_compile kuji_site.py account.py account_cloudflare.py account_queue.py account_inventory.py account_requeue.py manager.py ui_client.py native_ui.py notifications.py remote_panel.py desktop.py
 .venv/Scripts/python -m unittest discover -s . -p "test_*.py"
 ```
 
