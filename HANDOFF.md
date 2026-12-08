@@ -2277,3 +2277,21 @@
 - 需要對方做什麼：
   - 人類：同意後執行全套測試；通過後合併到 main、打包換版 1.5.72；決定是否刪除上列已合併分支、清空資源回收筒中的舊 build 資料夾。
 - 狀態：待審
+
+### H-135 ｜ 2026-12-09 ｜ 寄件：製作A → 收件：人類
+- 類型：測試、合併與換版
+- 任務：T-041（1.5.72）
+- 內容：
+  - 依本人「測試合併換版」執行全套測試：**237/237 通過**（含 test_handoff_ids 2 項；README 已更新，8d0a737）。
+  - 合併：主倉庫 `kuji-desk-v1.5.13` 切到 `main`，快轉合併 `feature/T-033-discord-and-panel`（8d0a737）。main 比 origin/main 多 39 個提交，**main 尚未推送**。
+  - 打包 build-1.5.72（從 main 匯出）：來源雜湊與 SOURCE-SHA256.json 一致（70 檔），--self-test ok（含 discord_settings，搬到 native_discord.py 的視窗能開），KujiDesk.exe SHA-256 76aa4155c29fef508d59cba25236fa2c08cbaad270d3aa086d6d1025b2455437。
+  - 換版前：A、B watching，C idle（頁面未顯示個人隊伍），沒有排隊中的帳號。關服務後 job 檔與畫面一致。新捷徑「一番賞助手 v1.5.72 整理版」。
+  - 換版後：
+    - 服務 1.5.72；A、B 自動接回監看；手機面板 200，Discord connected；CDP 19231～19233 都在。
+    - C 原本是待命（已接 Chrome），重啟後顯示未開啟（待命帳號不自動接回，屬既有行為）。用 C 存檔的設定送 open 接回 Chrome（不換頁、不開始監看），回到待命。
+- 實機已確認：換版後監看接續、面板與 Discord 恢復、自我檢查能開 Discord 設定視窗。
+- 尚未實機確認：主視窗的「執行紀錄」與「DC Webhook 設定」按鈕（拆分後）、切回視窗修正（1.5.70）、Cloudflare 驗證中重啟（1.5.71）。
+- 改動檔案：README.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在主視窗按一次「執行紀錄」與「DC Webhook 設定」確認正常；決定是否推送 main、刪除 H-134 列出的已合併分支。
+- 狀態：待審
