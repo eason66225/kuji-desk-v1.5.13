@@ -51,7 +51,7 @@
   "test_notifications.py": "1fc17b0852d68c15f60c5ee7d83b4de00f57582fdc847823bc5fc306a98faacd",
   "test_plain_chrome.py": "36d601ad0c61e848f53a6200257261c39d1b8230f0c8d73025ddfb9499532a67",
   "test_properties.py": "d6530092ed7cecb5e56da7e0c228373dab7f90b26a741b3af20bc79f69ec42c8",
-  "test_remote_panel.py": "312bb610d0098635ac3f6ee849bed14ba90db8b6cc89157392ed1f3dbe2adc99",
+  "test_remote_panel.py": "2426c25afaa3949022c6e1c3a384bb8e72a9cc27002351562e6aed6e855479c8",
   "test_requeue_background.py": "666caebd7b89c2277dee3ad89fcda9bccd91e87ed16a70da989147a0303260c2",
   "test_service_runtime.py": "0546be07760cb01b20cb80ccc615efffa2f30debe044e06db29fdd713d7a8890",
   "test_windows_focus.py": "c023ae8fbe18d898e70182473828bd741ac671cd666434d38d13e2ac32710e58",

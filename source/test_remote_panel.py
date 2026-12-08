@@ -109,12 +109,13 @@ class Panel(unittest.IsolatedAsyncioTestCase):
             r = await self.tap({'id':'A', 'x':0.5, 'y':0.4})
         self.assertEqual(r.status, 409)
         tab.click.assert_not_awaited()
+        self.panel.last_tap.clear()
         opened, tab = self.fake_tab(challenge=True)
         with patch('remote_panel.Tab', opened):
-            r = await self.tap({'id':'B', 'x':0.5, 'y':0.4})
+            r = await self.tap({'id':'A', 'x':0.5, 'y':0.4})
         self.assertEqual(r.status, 200)
         tab.click.assert_awaited_once_with(0.5, 0.4)
-        self.assertEqual(opened.call_args.args[1:], (remote_panel.CHROME_PORTS['B'], BOX))
+        self.assertEqual(opened.call_args.args[1:], (remote_panel.CHROME_PORTS['A'], BOX))
 
     async def test_tap_rejects_bad_input_and_needs_header(self):
         opened, tab = self.fake_tab(challenge=True)
