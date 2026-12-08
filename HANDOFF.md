@@ -2103,3 +2103,23 @@
 - 需要對方做什麼：
   - 人類：同意後執行全套測試，再決定是否打包換版到 1.5.68。
 - 狀態：待審
+
+### H-126 ｜ 2026-12-08 ｜ 寄件：製作A → 收件：人類
+- 類型：交付＋換版
+- 任務：T-037
+- 內容：
+  - 依本人「測試換版」：
+    - 全套測試第一次 222/226，有 4 項失敗：
+      - 2 項是測試預期寫錯：重排賞名會正規化成「D賞」，跟主視窗一致。
+      - 2 項是程式改成每次都帶 timeout 參數。已改成只有「開啟視窗」才帶 timeout=190。
+    - 修正後 **226/226 通過**（2be9989）。README 的測試數字、SOURCE-SHA256.json 已更新。
+    - 打包：git archive 匯出 2be9989 的 source 到 build-1.5.68，69 個檔案雜湊相符。產出 KujiDesk-share-v1.5.68\KujiDesk.exe，58,975,174 bytes，SHA-256 c717f27a2dad0ac68603cdf823477ef7db7416ad504e1a1cda6057ce98d8c2d4。--self-test 為 ok=true。
+  - 換版前：A closed（Chrome 未開），B、C 在監看新箱，沒有排隊中的帳號。
+  - 換版：經 API shutdown 停掉 1.5.67，結束舊主視窗程序樹（PID 45172），新增捷徑「一番賞助手 v1.5.68 手機主控台版」並啟動。
+  - 結果：
+    - 服務 1.5.68；B、C 繼續監看；Chrome 19231～19233 都還在。
+    - discord-status 顯示 connected、panel_running、bot_connected 都是 true。
+    - tailnet 上的 app.js 已包含主控台，GET /api/settings 回 200，讀到本人的設定。**沒有從手機送出任何儲存或操作**。
+  - 未實測：iPhone 上主控台的排版、儲存設定、全部操作、更多（開啟視窗、改名、清除任務）。
+- 改動檔案：HANDOFF.md
+- 狀態：完成（待本人實測）
