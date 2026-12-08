@@ -62,6 +62,7 @@ class InventoryMixin:
         if current.netloc != 'on-line.1kuji.com' or current.path != DETAIL_PATH:
             return {}
         source, page = self.page.url, self.page
+        self.inventory_api_at = time.monotonic()
         response = await page.evaluate(FETCH_BOX_HTML, source)
         if self.page is not page or page.url != source:
             return {}

@@ -15,7 +15,7 @@ from ui_client import Client, VERSION
 from kuji_site import INVENTORY_SECONDS, validate_requeue_rules
 from native_discord import DiscordSettingsMixin
 from native_logs import LogsMixin
-UI_VERSION='1.5.72'
+UI_VERSION='1.5.73'
 # Phases where stopping the service would interrupt a live website queue.
 LIVE_PHASES={'opening','submitting','waiting','ready','leaving'}
 from ui_theme import BG, PANEL, TEXT, MUTED, LIME, RED, GREEN, ON_ACCENT, DISABLED_BG, DISABLED_FG, COLORS

@@ -41,7 +41,7 @@ from account import Account
 
 # 版本的唯一來源。build_exe.py 用它組出分享資料夾名稱，狀態 API 也回報這個值。
 # 升版只改這裡、ui_client.py 的 VERSION 與 native_ui.py 的 UI_VERSION。
-VERSION = '1.5.72'
+VERSION = '1.5.73'
 DISCORD_ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱', 'api_inventory':'查詢配率', 'reload':'重整頁面'}
 # T-037 phone console: the Tailscale panel also opens Chrome, renames, applies the monitor settings and clears a task.
 # Restarting an account, the service or anything about Discord stays on the PC.
@@ -50,6 +50,7 @@ SOURCE_ACTIONS = {'discord':DISCORD_ACTIONS, 'remote':REMOTE_ACTIONS}
 REMOTE_SOURCES = {'discord':' Discord 遙控', 'remote':'手機面板遙控'}   # event text: 收到{name}：…
 NOTIFIER_KEEPALIVE_SECONDS = 30
 REATTACH_SECONDS = 30          # Retry taking over a still-running account Chrome after a restart or drop.
+RECHECK_SECONDS = 30           # While queued: query the stock, then one 重新查看 (1.5.73, the person's request).
 
 
 class Manager:
@@ -76,6 +77,20 @@ class Manager:
                         and (not account.page or account.page.is_closed()) and chrome_listening(account.id)):
                     await account.reattach()
             await asyncio.sleep(REATTACH_SECONDS)
+
+    async def recheck_loop(self):
+        """Every RECHECK_SECONDS, each queued account re-reads its stock and its page once (no clicks, no reload)."""
+        while not self.shutting_down:
+            await asyncio.sleep(RECHECK_SECONDS)
+            if self.login_only:
+                continue
+            for account in self.accounts.values():
+                if self.shutting_down:
+                    return
+                try:
+                    await account.periodic_recheck()
+                except Exception:
+                    pass   # The account's own state/notes already say what went wrong; try again next round.
 
     async def shutdown(self):
         # Finish queues before shutdown: stopping the browser driver can close
@@ -286,6 +301,7 @@ def main():
             asyncio.get_running_loop().call_later(1, webbrowser.open, url)
         app['notifier_keepalive'] = asyncio.create_task(keep_notifier())
         app['reattach'] = asyncio.create_task(manager.reattach_loop())
+        app['recheck'] = asyncio.create_task(manager.recheck_loop())
     async def keep_notifier():
         # Restart the Discord notifier/bot if it exited (e.g. an old build quit on version change).
         while not manager.shutting_down:

@@ -393,7 +393,6 @@ class QueueMixin:
     async def _api_poll_loop(self):
         """Read queue JSON every 10 s and inventory HTML every inventorySeconds (default 180) through the logged-in page."""
         POLL_INTERVAL = 10.0
-        last_inv_api = 0.0
         while not self.cancel.is_set():
             if self.phase in {'submitting', 'waiting', 'ready'}:
                 # 1. Poll API wait count
@@ -406,9 +405,10 @@ class QueueMixin:
 
                 # 2. Refresh inventory via API every inventorySeconds (set in the window, default 180)
                 # or immediately if not yet queried from API
+                # Shared timestamp: a 30 s recheck restarts this observer, which must not query again at once.
                 now_mono = time.monotonic()
-                if last_inv_api == 0 or now_mono - last_inv_api >= self.inventory_interval():
-                    last_inv_api = now_mono
+                if self.inventory_api_at == 0 or now_mono - self.inventory_api_at >= self.inventory_interval():
+                    self.inventory_api_at = now_mono
                     try:
                         await self.query_inventory_api()
                     except CloudflarePaused:

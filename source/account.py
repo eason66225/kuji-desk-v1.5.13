@@ -48,6 +48,8 @@ class Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin):
         self.cloudflare_paused = False
         self.cloudflare_reload_at = 0
         self.cloudflare_task = None
+        self.recheck_error = None
+        self.inventory_api_at = 0.0     # time.monotonic() of the last stock query (shared by every caller).
         self.cloudflare_resume = None   # 'watch' / 'queue' to carry on after the current Cloudflare pause.
         self.reattach_mode = None       # Set while reattach() runs, so a challenge met there keeps the plan.
         self.resume_mode = None      # 'watch' / 'queue': carry on by itself once Chrome is reachable.
@@ -412,6 +414,47 @@ class Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin):
             self.inventory = inventory
             self.phase, self.note = 'idle', '目前頁面未顯示個人隊伍，可返回選箱列表。'
         self.persist()
+
+    def recheck_allowed(self, locked=False):
+        # Waiting on the box page only. At the turn (ready) the person may be on the order page: leave it alone.
+        return (self.phase == 'waiting' and not self.cloudflare_paused
+                and self.page is not None and not self.page.is_closed() and (locked or not self.lock.locked())
+                and urlparse(self.page.url).path == DETAIL_PATH
+                and not (self.soldout_task and not self.soldout_task.done())
+                and not (self.requeue_task and not self.requeue_task.done()))
+
+    async def periodic_recheck(self):
+        """While waiting in a queue: query the stock, then 重新查看 once, like pressing 配率 then 重新查看.
+        Both only read: the stock is fetched through the logged-in page and the page itself is read, never
+        reloaded or clicked. Skipped at the turn and while sold-out or requeue follow-ups run."""
+        if not self.recheck_allowed():
+            return
+        async with self.lock:
+            if not self.recheck_allowed(locked=True):
+                return
+            try:
+                await self.query_inventory_api()
+            except CloudflarePaused:
+                return
+            except Exception:
+                self.log_query_failure('庫存')
+            if ((self.soldout_task and not self.soldout_task.done()) or (self.requeue_task and not self.requeue_task.done())
+                    or not self.recheck_allowed(locked=True)):
+                return
+            try:
+                await self.inspect_current()
+                self.recheck_error = None
+            except CloudflarePaused:
+                return   # check_cloudflare already paused and will resume the queue after the check.
+            except Exception as error:
+                # inspect_current stops the observer first; never leave a live queue unwatched.
+                if self.phase in {'waiting', 'ready', 'submitting'} and (not self.task or self.task.done()):
+                    self.cancel = asyncio.Event()
+                    self.task = asyncio.create_task(self.observe_queue())
+                message = str(error)[:160]
+                if message != self.recheck_error:   # Log each distinct failure once, not every 30 s.
+                    self.recheck_error = message
+                    self.event('定時重新查看未完成，已接續原本的隊伍監看：' + message)
 
     async def restart_account(self, data):
         await self.cancel_observer()

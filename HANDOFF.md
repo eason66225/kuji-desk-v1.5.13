@@ -2303,3 +2303,26 @@
 - 改動檔案：HANDOFF.md
 - 需要對方做什麼：人類：決定是否發布 1.5.72 的 GitHub Release、刪除 H-134 列出的已合併分支。
 - 狀態：完成
+
+### H-137 ｜ 2026-12-09 ｜ 寄件：製作A → 收件：人類
+- 類型：功能
+- 任務：T-042（排隊中定時查籤數並重新查看）
+- 內容：
+  - 本人要求「查詢籤數順便跑一次重新確認」「30秒跑一次」。
+  - 做法：
+    - manager 新增 RECHECK_SECONDS = 30 與 recheck_loop（服務啟動時建立，與 reattach_loop 並列）。
+    - 每輪對每個帳號呼叫 Account.periodic_recheck()：先 query_inventory_api()，再 inspect_current()。
+  - 只在 phase == waiting、頁面在箱頁（DETAIL_PATH）、沒有 Cloudflare 暫停、沒有售完接續或離箱任務、帳號鎖沒被佔用時才做。
+  - 不做的情況：
+    - 輪到（ready）不做：可能在付款頁，inspect 可能把狀態改成待命。
+    - 查籤數後若已輪到、售完或觸發離箱，就不再 inspect。
+  - inspect_current 會先停掉排隊監看。若中途失敗（非 Cloudflare），立即重新建立 observe_queue，避免隊伍沒人看；同樣的錯誤只記一次事件。
+  - 籤數查詢改用帳號共用的 inventory_api_at（monotonic）。inspect 重啟的 observer 不會立刻再查一次；主視窗自動查詢也會讓 observer 跳過。從未查過時仍會立刻查（行為同前）。
+  - 「配率」按鈕（api_inventory）不變。主視窗的自動籤數更新也走 api_inventory，若在那裡加 inspect，會變成照主視窗的間隔跑，所以不加。
+  - 新增 test_recheck.py 7 項。版本 1.5.73，CHANGELOG、README、AGENTS 版本列已更新，SOURCE-SHA256.json 已重算。
+- **測試尚未執行**（依規則先問）。
+- 網站負擔：每個排隊帳號每 30 秒多一次箱頁查詢（設定允許的最短間隔本來就是 30 秒），頁面本身只讀不重整。
+- 改動檔案：source/manager.py、source/account.py、source/account_inventory.py、source/account_queue.py、source/test_recheck.py、source/native_ui.py、source/ui_client.py、CHANGELOG.md、README.md、AGENTS.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行全套測試，再決定是否打包換版到 1.5.73。
+- 狀態：待審
