@@ -206,7 +206,9 @@ class PanelHostTests(unittest.IsolatedAsyncioTestCase):
             worker = Notifier(folder)
             bot_run, panel = AsyncMock(), AsyncMock()
             worker.panel = panel
-            worker.poll = AsyncMock()
+            async def poll():   # give both side tasks a chance to start before poll ends
+                await asyncio.sleep(0.05)
+            worker.poll = poll
             with patch('discord_bot.DiscordBot') as bot:
                 bot.return_value.run = bot_run
                 await worker.run()
