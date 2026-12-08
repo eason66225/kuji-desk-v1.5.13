@@ -15,6 +15,9 @@ class CloudflareMixin:
             # Only plain list watching or a queue that has not reached the turn may reload;
             # the site forbids reloading on the turn/order pages. One try per 5 minutes.
             resume = {'watching':'watch', 'waiting':'queue'}.get(self.phase)
+            if not resume and self.reattach_mode == 'watch' and self.phase in {'idle', 'closed'}:
+                resume = 'watch'   # Reattaching a list watch after a restart; queues keep the old rule.
+            self.cloudflare_resume = resume
             reload = bool(resume) and now() - self.cloudflare_reload_at >= 300000
             self.cloudflare_paused = True
             self.entry_pending = False

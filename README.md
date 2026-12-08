@@ -12,7 +12,7 @@ Windows 桌面工具。用一個主視窗管理最多三個一番賞帳號（A�
 
 | 範圍 | 版本 |
 |---|---|
-| 來源（`main`） | **v1.5.70**（Tailscale 手機面板 T-030／T-032，與 Discord 遙控並存 T-033；手機主控台 T-037／T-038；通知程式寫檔修正 T-031） |
+| 來源（`main`） | **v1.5.71**（Tailscale 手機面板 T-030／T-032，與 Discord 遙控並存 T-033；手機主控台 T-037／T-038；通知程式寫檔修正 T-031） |
 | GitHub 公開 Release | [v1.5.63](https://github.com/eason66225/kuji-desk-v1.5.13/releases/tag/v1.5.63)（v1.5.35～v1.5.60、v1.5.62 只在本機打包，沒有個別發布） |
 | 根目錄 `KujiDesk.exe` | v1.5.13 原始保存檔，不是最新版 |
 

@@ -130,6 +130,89 @@ class AutoResumeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(a.resume_mode, expected, ident)
 
 
+class RestartDuringCloudflareTests(unittest.IsolatedAsyncioTestCase):
+    """1.5.71: a restart (version swap) while Cloudflare has paused an account must not drop it."""
+    async def asyncSetUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.runtime = Path(self.folder.name)
+        self.sleep = patch('manager.asyncio.sleep', new=AsyncMock())
+        self.sleep.start()
+
+    async def asyncTearDown(self):
+        self.sleep.stop()
+        self.folder.cleanup()
+
+    def saved(self, a):
+        return json.loads(a.journal.read_text(encoding='utf-8'))
+
+    async def pause(self, a, phase, target=None):
+        a.config, a.phase, a.target = dict(CONFIG), phase, target
+        a.page = Mock(url=URL, is_closed=Mock(return_value=False), reload=AsyncMock(),
+                      inner_text=AsyncMock(return_value=CHALLENGE))
+        with self.assertRaises(CloudflarePaused):
+            a.check_cloudflare(CHALLENGE)
+        if a.cloudflare_task:
+            a.cloudflare_task.cancel()
+
+    async def test_pause_while_watching_or_queued_is_remembered_across_restart(self):
+        m = Manager(self.runtime)
+        await self.pause(m.accounts['B'], 'watching')
+        await self.pause(m.accounts['A'], 'waiting', {'id':'X', 'seq':1})
+        self.assertEqual(self.saved(m.accounts['B'])['phase'], 'idle')
+        self.assertEqual(self.saved(m.accounts['B'])['resume'], 'watch')
+        self.assertEqual(self.saved(m.accounts['A'])['resume'], 'queue')
+        again = Manager(self.runtime)
+        self.assertEqual(again.accounts['B'].resume_mode, 'watch')
+        self.assertEqual(again.accounts['A'].resume_mode, 'queue')
+
+    async def test_pause_from_idle_and_after_the_person_acts_is_not_remembered(self):
+        m = Manager(self.runtime)
+        c = m.accounts['C']
+        await self.pause(c, 'idle')
+        self.assertIsNone(self.saved(c)['resume'])
+        b = m.accounts['B']
+        await self.pause(b, 'watching')
+        b.cloudflare_paused = False   # The person pressed inspect / start.
+        b.persist()
+        self.assertIsNone(self.saved(b)['resume'])
+
+    async def test_reattached_watch_that_meets_cloudflare_keeps_waiting_to_resume(self):
+        (self.runtime / 'job-B.json').write_text(
+            json.dumps({'config':CONFIG, 'phase':'idle', 'resume':'watch'}), encoding='utf-8')
+        a = Manager(self.runtime).accounts['B']
+        self.assertEqual(a.resume_mode, 'watch')
+        a.manager.playwright = Mock()
+        async def open_(data):
+            a.page = Mock(url=URL, is_closed=Mock(return_value=False), reload=AsyncMock(),
+                          inner_text=AsyncMock(return_value=CHALLENGE))
+            a.phase, a.resume_mode = 'idle', None
+        a.open = AsyncMock(side_effect=open_)
+        a.inspect_current = AsyncMock(side_effect=lambda: a.check_cloudflare(CHALLENGE))
+        a.start = AsyncMock()
+        await a.reattach()
+        self.assertTrue(a.cloudflare_paused)
+        self.assertIsNotNone(a.cloudflare_task)
+        a.cloudflare_task.cancel()
+        self.assertIsNone(a.reattach_mode)
+        a.start.assert_not_awaited()
+        self.assertEqual(self.saved(a)['resume'], 'watch')
+
+    async def test_reattached_queue_that_meets_cloudflare_gets_no_new_reload(self):
+        (self.runtime / 'job-A.json').write_text(
+            json.dumps({'config':CONFIG, 'phase':'ready', 'target':{'id':'X', 'seq':1}}), encoding='utf-8')
+        a = Manager(self.runtime).accounts['A']
+        self.assertEqual(a.resume_mode, 'queue')
+        a.manager.playwright = Mock()
+        async def open_(data):
+            a.page = Mock(url=URL, is_closed=Mock(return_value=False), reload=AsyncMock())
+            a.resume_mode = None
+        a.open = AsyncMock(side_effect=open_)
+        a.inspect_current = AsyncMock(side_effect=lambda: a.check_cloudflare(CHALLENGE))
+        await a.reattach()
+        self.assertTrue(a.cloudflare_paused)
+        self.assertIsNone(a.cloudflare_task)   # Uncertain queue: notice only, never an automatic reload.
+        a.page.reload.assert_not_awaited()
+
 class CloudflareWaitTests(unittest.IsolatedAsyncioTestCase):
     async def test_waits_past_five_minutes_until_person_finishes_verification(self):
         with tempfile.TemporaryDirectory() as folder:

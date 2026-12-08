@@ -2211,3 +2211,19 @@
 - 需要對方做什麼：
   - 人類：之後按 B 的「切回視窗」確認不再誤報；決定是否修正「Cloudflare 重新整理中關服務會失去接續」。
 - 狀態：待審
+
+### H-132 ｜ 2026-12-08 ｜ 寄件：製作A → 收件：人類
+- 類型：修正
+- 任務：T-040（Cloudflare 驗證中重啟會失去接續）
+- 內容：
+  - 依本人「修正」處理 H-131 發現的問題：check_cloudflare 會把階段改成 idle／uncertain 並存檔，原本 resume 只看 resume_mode（此時為空），重啟後就不會自動接回。
+  - 修正：
+    - Account 新增 cloudflare_resume。check_cloudflare 記下這次暫停後要接續的 watch／queue。
+    - persist 寫入 saved_resume()：resume_mode，或「仍在 Cloudflare 暫停中」時的 cloudflare_resume。本人按查看或開始（cloudflare_paused 變 False）後就不再記住。
+    - reattach 執行期間設 reattach_mode。接回的是監看（watch），且頁面仍在驗證（階段 idle／closed）時，照監看的原規則處理：重新整理一次，之後只讀頁面等待，通過後接續。排隊（queue）接回時不新增自動重新整理，仍只通知（輪到頁禁止重整的規則不變）。
+  - 版本 1.5.71。CHANGELOG、README 已更新，SOURCE-SHA256.json 已重算（6 檔變更）。
+  - 測試：test_auto_resume.py 新增 RestartDuringCloudflareTests 4 項（監看／排隊暫停中重啟會記住；從待命暫停或本人已操作就不記住；接回監看遇到驗證會繼續等待；接回排隊遇到驗證不重新整理）。**測試尚未執行**（依規則先問）。
+- 改動檔案：source/account.py、source/account_cloudflare.py、source/test_auto_resume.py、source/manager.py、source/native_ui.py、source/ui_client.py、CHANGELOG.md、README.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行全套測試，再決定是否打包換版到 1.5.71。
+- 狀態：待審

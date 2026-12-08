@@ -48,6 +48,8 @@ class Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin):
         self.cloudflare_paused = False
         self.cloudflare_reload_at = 0
         self.cloudflare_task = None
+        self.cloudflare_resume = None   # 'watch' / 'queue' to carry on after the current Cloudflare pause.
+        self.reattach_mode = None       # Set while reattach() runs, so a challenge met there keeps the plan.
         self.resume_mode = None      # 'watch' / 'queue': carry on by itself once Chrome is reachable.
         self.reattach_error = None
         self.entry_cooldown_until = 0.0
@@ -69,9 +71,14 @@ class Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin):
             except (ValueError, OSError):
                 self.phase, self.note = 'uncertain', '上次紀錄無法讀取，請確認網站狀態後結束本次任務。'
 
+    def saved_resume(self):
+        # A Cloudflare pause saves the phase as idle/uncertain; remember what to carry on with, so a
+        # restart during the pause (e.g. a version swap) still reattaches. Cleared once the person acts.
+        return self.resume_mode or (self.cloudflare_resume if self.cloudflare_paused else None)
+
     def persist(self):
         value = {'phase':self.phase, 'label':self.label, 'config':self.config, 'target':self.target, 'metrics':self.metrics, 'chromeProfile':self.chrome_profile_directory,
-                 'resume':self.resume_mode}
+                 'resume':self.saved_resume()}
         temp = self.journal.with_suffix('.tmp')
         with temp.open('w', encoding='utf-8') as f:
             json.dump(value, f, ensure_ascii=False)
@@ -495,6 +502,7 @@ class Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin):
         mode = self.resume_mode
         try:
             async with self.lock:
+                self.reattach_mode = mode
                 if (not mode or self.manager.shutting_down or self.manager.login_only
                         or (self.page and not self.page.is_closed())):
                     return
@@ -514,6 +522,8 @@ class Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin):
             if message != self.reattach_error:  # Log each distinct failure once, not every 30 s.
                 self.reattach_error = message
                 self.event('自動接回未完成，稍後再試：' + message)
+        finally:
+            self.reattach_mode = None
 
     async def stop(self):
         if self.phase not in {'watching','recovering'} and not self.entry_pending:
