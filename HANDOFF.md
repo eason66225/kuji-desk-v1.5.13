@@ -2043,3 +2043,27 @@
   - 未實測：iPhone 上的放大、拖曳與點擊位置。
 - 改動檔案：HANDOFF.md
 - 狀態：完成（待本人實測）
+
+### H-123 ｜ 2026-12-08 23:40 ｜ 寄件：製作A → 收件：人類
+- 類型：功能
+- 任務：T-036（手機面板遠端操作，不限驗證頁）
+- 內容：
+  - 依本人「我想設計成可以遠端操作，不是只有點驗證」：
+    - remote_panel.py 新增 POST /api/input，只接受 click／scroll／text／key 四種：
+      - click：座標換算後送一次移動加左鍵點擊（與驗證點擊相同的 Tab.click），不檢查是否為驗證頁。
+      - scroll：送 Input.dispatchMouseEvent mouseWheel，dy 是可見高度的比例，限制 ±5，換算後限制 ±3000 px。
+      - text：送 Input.insertText，1～200 字。
+      - key：只允許 Enter、Backspace、Tab、Escape，用 rawKeyDown／keyUp，Enter 另外補 char。
+      - 每個帳號 0.15 秒內只接受一次（429）。一樣要本人的 Tailscale 帳號，並帶 X-Kuji-Remote 標頭。
+    - 稽核：每次成功的操作都追加到 Runtime\remote-input.jsonl（時間、帳號、種類、座標或按鍵），文字只記長度、不記內容。
+    - 頁面：全螢幕檢視新增「操作」鈕，預設關閉，開啟時用 confirm 提醒可能點到購買或付款按鈕；關掉檢視器時自動關閉。
+      - 操作模式下，單點送 click；1 倍時單指拖曳送 scroll（每 200 ms 合併成一次），放大時拖曳仍是移動畫面；另有 ▲▼、文字框、Enter、⌫。
+      - 只看模式維持原狀：只有驗證頁可以點（/api/tap）。
+  - 安全界線變更：T-030 原本「只在驗證頁轉送點擊」，依本人要求放寬為本人可以操作任何頁面（含購買／付款）。仍然只轉送本人的操作，沒有任何自動點擊、自動付款或解驗證的邏輯。TAILSCALE_PANEL.md 已改寫安全段落並新增操作說明。
+  - 版本 1.5.67，CHANGELOG、README 已更新。
+  - 測試新增 3 項：四種操作都會轉送、稽核不含文字、輸入檢查、標頭、頻率限制、scroll／key 送出的 CDP 事件。只做了 py_compile 與 JS 語法檢查，**測試尚未執行**。
+  - 製作過程中，bash heredoc 把字串裡的 \n、\r 變成真的換行，造成兩次語法錯誤，已在位元組層級修正，py_compile 已通過。
+- 改動檔案：source/remote_panel.py、source/remote/app.js、source/remote/index.html、source/remote/style.css、source/test_remote_panel.py、source/TAILSCALE_PANEL.md、source/manager.py、source/ui_client.py、source/native_ui.py、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行全套測試，再決定是否打包換版到 1.5.67。
+- 狀態：待審

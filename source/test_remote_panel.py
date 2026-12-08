@@ -2,6 +2,8 @@
 import asyncio
 import base64
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -194,6 +196,51 @@ class Panel(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.05)
         self.assertEqual(self.panel.lives, {})
 
+    async def remote_input(self, data):
+        return await self.client.post('/api/input', json=data, headers={'Tailscale-User-Login':OWNER, 'X-Kuji-Remote':'1'})
+
+    async def test_remote_input_relays_click_scroll_text_and_key(self):
+        tab = Mock(click=AsyncMock(), scroll=AsyncMock(), call=AsyncMock(), key=AsyncMock())
+        opened = Mock()
+        opened.return_value.__aenter__ = AsyncMock(return_value=tab)
+        opened.return_value.__aexit__ = AsyncMock(return_value=False)
+        with tempfile.TemporaryDirectory() as folder:
+            self.panel.runtime = Path(folder)
+            with patch('remote_panel.Tab', opened), patch('remote_panel.INPUT_GAP_SECONDS', 0):
+                for data in ({'id':'A', 'kind':'click', 'x':0.2, 'y':0.9},
+                             {'id':'A', 'kind':'scroll', 'x':0.5, 'y':0.5, 'dy':0.6},
+                             {'id':'A', 'kind':'text', 'text':'秘密 password'},
+                             {'id':'A', 'kind':'key', 'key':'Enter'}):
+                    self.assertEqual((await self.remote_input(data)).status, 200, data)
+            tab.click.assert_awaited_once_with(0.2, 0.9)          # anywhere, no Cloudflare check needed
+            tab.scroll.assert_awaited_once_with(0.5, 0.5, 0.6)
+            tab.call.assert_awaited_once_with('Input.insertText', {'text':'秘密 password'})
+            tab.key.assert_awaited_once_with('Enter')
+            log = (Path(folder) / 'remote-input.jsonl').read_text(encoding='utf-8')
+            self.assertEqual([json.loads(l)['kind'] for l in log.splitlines()], ['click', 'scroll', 'text', 'key'])
+            self.assertNotIn('password', log)                     # typed text is never stored
+            self.assertIn('"length": 13', log)
+
+    async def test_remote_input_rejects_bad_input_header_and_floods(self):
+        tab = Mock(click=AsyncMock())
+        opened = Mock()
+        opened.return_value.__aenter__ = AsyncMock(return_value=tab)
+        opened.return_value.__aexit__ = AsyncMock(return_value=False)
+        with tempfile.TemporaryDirectory() as folder:
+            self.panel.runtime = Path(folder)
+            with patch('remote_panel.Tab', opened):
+                for data in ({'id':'D', 'kind':'click', 'x':0.5, 'y':0.5}, {'id':'A', 'kind':'eval', 'x':0.5, 'y':0.5},
+                             {'id':'A', 'kind':'click', 'x':1.2, 'y':0.5}, {'id':'A', 'kind':'scroll', 'x':0.5, 'y':0.5, 'dy':9},
+                             {'id':'A', 'kind':'text', 'text':''}, {'id':'A', 'kind':'text', 'text':'x' * 201},
+                             {'id':'A', 'kind':'key', 'key':'F12'}, {'id':'A', 'kind':'text', 'text':7}):
+                    self.assertEqual((await self.remote_input(data)).status, 400, data)
+                r = await self.client.post('/api/input', json={'id':'A', 'kind':'click', 'x':0.5, 'y':0.5}, headers=self.me())
+                self.assertEqual(r.status, 403)
+                opened.assert_not_called()
+                self.assertEqual((await self.remote_input({'id':'A', 'kind':'click', 'x':0.5, 'y':0.5})).status, 200)
+                self.assertEqual((await self.remote_input({'id':'A', 'kind':'click', 'x':0.5, 'y':0.5})).status, 429)
+            self.assertEqual(tab.click.await_count, 1)
+
 
 class FakeCDP:
     """Chrome's side of one tab socket: queued messages in, everything sent is recorded."""
@@ -256,6 +303,23 @@ class TabClick(unittest.IsolatedAsyncioTestCase):
         kinds = [c.args[1]['type'] for c in tab.call.await_args_list[1:]]
         self.assertEqual(kinds, ['mouseMoved', 'mousePressed', 'mouseReleased'])
         self.assertTrue(all(c.args[0] == 'Input.dispatchMouseEvent' for c in tab.call.await_args_list[1:]))
+
+    async def test_scroll_and_keys_use_input_events_only(self):
+        tab = Tab(None, 19231, BOX)
+        tab.call = AsyncMock(side_effect=[{'cssVisualViewport':{'clientWidth':800, 'clientHeight':600}}, {}])
+        self.assertEqual(await tab.scroll(0.5, 0.25, 0.5), 300)
+        wheel = tab.call.await_args_list[1].args
+        self.assertEqual(wheel[0], 'Input.dispatchMouseEvent')
+        self.assertEqual(wheel[1]['type'], 'mouseWheel')
+        self.assertEqual((wheel[1]['x'], wheel[1]['y'], wheel[1]['deltaY']), (400.0, 150.0, 300))
+        tab.call = AsyncMock(return_value={})
+        await tab.key('Enter')
+        kinds = [c.args[1]['type'] for c in tab.call.await_args_list]
+        self.assertEqual(kinds, ['rawKeyDown', 'keyUp', 'char'])
+        self.assertEqual(tab.call.await_args_list[2].args[1]['text'], '\r')
+        tab.call = AsyncMock(return_value={})
+        await tab.key('Backspace')
+        self.assertEqual([c.args[1]['windowsVirtualKeyCode'] for c in tab.call.await_args_list], [8, 8])
 
     async def test_is_challenge_reads_page_text(self):
         tab = Tab(None, 19231, BOX)

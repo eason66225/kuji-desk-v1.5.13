@@ -198,11 +198,14 @@ async function tap(id, event, img) {
 // Full-screen viewer: pinch to zoom (1–6x), one finger to pan, double tap to zoom in/out.
 // On a Cloudflare check a single tap is sent as the click; the zoomed image's on-screen box is used,
 // so the position stays exact at any zoom.
+// T-036 operate mode (off by default, confirmed each time): a tap clicks anywhere, a one-finger drag
+// scrolls the page (pans instead while zoomed in), and the tool row scrolls and types.
 const viewer = (() => {
   const stage = $('#viewer-stage');
   const title = $('#viewer-title');
   const hint = $('#viewer-hint');
-  let id = null, img = null, scale = 1, tx = 0, ty = 0;
+  let id = null, img = null, scale = 1, tx = 0, ty = 0, operate = false;
+  let scrollTimer = null, scrollPending = 0, scrollAt = null;
   const pointers = new Map();
   let gesture = null, lastTap = 0, lastTapAt = null;
 
@@ -235,8 +238,12 @@ const viewer = (() => {
     const view = views[id];
     if (!view) return;
     title.textContent = `${id} 即時畫面`;
-    hint.textContent = view.challenge ? 'Cloudflare 驗證：點驗證框就會在電腦上點同一個位置。' : '兩指縮放、單指拖曳、點兩下放大／還原。';
-    hint.className = view.challenge ? 'challenge' : '';
+    $('#viewer-operate').className = operate ? 'red small' : 'ghost small';
+    $('#viewer-operate').textContent = operate ? '操作中' : '操作';
+    $('#viewer-tools').hidden = !operate;
+    hint.textContent = operate ? '操作模式：點一下＝在電腦上點擊；單指拖曳＝捲動（放大時為移動畫面）；兩指縮放。'
+      : view.challenge ? 'Cloudflare 驗證：點驗證框就會在電腦上點同一個位置。' : '只看模式：兩指縮放、單指拖曳、點兩下放大／還原。要點擊或輸入請按「操作」。';
+    hint.className = operate ? 'operate' : view.challenge ? 'challenge' : '';
   }
   function open(which) {
     const view = views[which];
@@ -254,6 +261,8 @@ const viewer = (() => {
   }
   function close() {
     if (!id) return;
+    operate = false;
+    flushScroll();
     const view = views[id];
     if (view) view.full = false;
     img.style.transform = '';
@@ -282,7 +291,13 @@ const viewer = (() => {
     } else if (!gesture.pinch) {
       const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
       if (Math.hypot(dx, dy) > 8) gesture.moved = true;
-      if (gesture.moved) { tx = gesture.tx + dx; ty = gesture.ty + dy; apply(); }
+      if (!gesture.moved) return;
+      if (operate && scale <= 1.01) {           // operate mode at 1x: the drag scrolls the page on the PC
+        const box = img.getBoundingClientRect();
+        queueScroll(-(e.clientY - (gesture.lastY ?? gesture.y)) / box.height,
+          (gesture.x - box.left) / box.width, (gesture.y - box.top) / box.height);
+        gesture.lastY = e.clientY;
+      } else { tx = gesture.tx + dx; ty = gesture.ty + dy; apply(); }
     }
   });
   const end = (e) => {
@@ -298,6 +313,7 @@ const viewer = (() => {
     if (!g || g.pinch || g.moved || Date.now() - g.at > 400 || e.type === 'pointercancel') return;
     const now = Date.now();
     const near = lastTapAt && Math.hypot(e.clientX - lastTapAt.x, e.clientY - lastTapAt.y) < 30;
+    if (operate) { send({ kind: 'click', ...where(e) }); return; }
     if (now - lastTap < 300 && near && !views[id]?.challenge) {
       zoomAt(scale > 1.5 ? 1 : 2.5, e.clientX, e.clientY);
       lastTap = 0;
@@ -310,6 +326,47 @@ const viewer = (() => {
   stage.addEventListener('pointercancel', end);
   // Stop Safari's own page zoom while the viewer is open; the viewer zooms the image instead.
   for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, (e) => { if (id) e.preventDefault(); });
+  function where(e) {
+    const box = img.getBoundingClientRect();
+    const clamp = (v) => Math.min(1, Math.max(0, v));
+    return { x: clamp((e.clientX - box.left) / box.width), y: clamp((e.clientY - box.top) / box.height) };
+  }
+  async function send(input) {
+    if (!id) return;
+    try {
+      await api('input', { id, ...input });
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+  // Drags become a few wheel events (at most one per 200 ms) instead of one per finger move.
+  function queueScroll(dy, x, y) {
+    scrollPending += dy;
+    scrollAt = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+    if (!scrollTimer) scrollTimer = setTimeout(flushScroll, 200);
+  }
+  function flushScroll() {
+    clearTimeout(scrollTimer); scrollTimer = null;
+    const dy = Math.max(-5, Math.min(5, scrollPending));
+    scrollPending = 0;
+    if (Math.abs(dy) > 0.005 && scrollAt) send({ kind: 'scroll', ...scrollAt, dy });
+  }
+  $('#viewer-operate').addEventListener('click', () => {
+    if (!operate && !confirm('開啟操作模式後，點畫面會直接點電腦上的 Chrome（包含購買、付款等按鈕），也可以輸入文字。確定開啟？')) return;
+    operate = !operate;
+    update();
+  });
+  $('#viewer-up').addEventListener('click', () => send({ kind: 'scroll', x: 0.5, y: 0.5, dy: -0.6 }));
+  $('#viewer-down').addEventListener('click', () => send({ kind: 'scroll', x: 0.5, y: 0.5, dy: 0.6 }));
+  $('#viewer-send').addEventListener('click', async () => {
+    const field = $('#viewer-text');
+    if (!field.value) return;
+    await send({ kind: 'text', text: field.value });
+    field.value = '';
+  });
+  $('#viewer-text').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#viewer-send').click(); } });
+  $('#viewer-enter').addEventListener('click', () => send({ kind: 'key', key: 'Enter' }));
+  $('#viewer-back').addEventListener('click', () => send({ kind: 'key', key: 'Backspace' }));
   $('#viewer-close').addEventListener('click', close);
   $('#viewer-reset').addEventListener('click', () => { scale = 1; tx = 0; ty = 0; if (img) apply(); });
   window.addEventListener('resize', () => { if (img) apply(); });

@@ -25,13 +25,22 @@
 <section id="viewer" hidden>
   <div class="viewer-bar">
     <strong id="viewer-title"></strong>
+    <button id="viewer-operate" type="button" class="ghost small">操作</button>
     <button id="viewer-reset" type="button" class="ghost small">還原</button>
     <button id="viewer-close" type="button" class="blue small">關閉</button>
   </div>
   <div id="viewer-stage"></div>
+  <div id="viewer-tools" hidden>
+    <button id="viewer-up" type="button" class="ghost small">▲</button>
+    <button id="viewer-down" type="button" class="ghost small">▼</button>
+    <input id="viewer-text" type="text" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="輸入文字">
+    <button id="viewer-send" type="button" class="blue small">送出</button>
+    <button id="viewer-enter" type="button" class="ghost small">Enter</button>
+    <button id="viewer-back" type="button" class="ghost small">⌫</button>
+  </div>
   <p id="viewer-hint"></p>
 </section>
-<footer>只有你的 Tailscale 裝置能開啟。Cloudflare 驗證可以點即時畫面（可放大）；輪到後的網站操作與付款仍由你在電腦上處理。</footer>
+<footer>只有你的 Tailscale 裝置能開啟。即時畫面可放大；Cloudflare 驗證可直接點，其他操作要在全螢幕按「操作」開啟。所有點擊都是你本人的操作，付款前請自行確認。</footer>
 <script src="/app.js"></script>
 </body>
 </html>

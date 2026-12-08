@@ -38,6 +38,11 @@ SITE = 'on-line.1kuji.com'
 BOX_PAGE = '/Form/Product/SelectBoxDetail.aspx'
 CONFIRM_SECONDS = 60
 TAP_GAP_SECONDS = 1.5   # one relayed tap at a time per account
+# T-036 full remote operation: the person's own taps, drags and typing, relayed one by one. Nothing is automatic.
+INPUT_GAP_SECONDS = 0.15
+INPUT_KEYS = {'Enter':13, 'Backspace':8, 'Tab':9, 'Escape':27}
+INPUT_TEXT_MAX = 200
+SCROLL_MAX = 3000          # CSS pixels per relayed scroll
 BODY_TEXT = "document.body ? document.body.innerText : ''"
 # T-034 live view: Chrome's own screencast, pushed to the phone over a WebSocket. Read-only; ends on its own
 # so a forgotten phone tab does not keep Chrome encoding frames during a long queue.
@@ -113,6 +118,7 @@ class RemotePanel:
         self.confirms = {}   # account id -> (nonce, expires at)
         self.last_tap = {}   # account id -> monotonic time of the last relayed tap
         self.lives = {}      # account id -> the one open live-view WebSocket
+        self.last_input = {} # account id -> monotonic time of the last relayed remote input
 
     async def service(self, path, data=None):
         auth = json.loads((self.runtime / 'panel-session.json').read_text(encoding='utf-8'))
@@ -229,6 +235,65 @@ class RemotePanel:
             await client.close()
         return client
 
+    async def input(self, request):
+        """T-036: one remote input from the phone's operate mode, anywhere on the page:
+        {id, kind:'click', x, y} | {id, kind:'scroll', x, y, dy} | {id, kind:'text', text} | {id, kind:'key', key}.
+        x, y are 0–1 fractions of the live view; dy is a fraction of the visible height."""
+        data = await request.json()
+        ident, kind = data.get('id'), data.get('kind')
+        if ident not in CHROME_PORTS or kind not in ('click', 'scroll', 'text', 'key'):
+            return web.json_response({'error':'不支援的操作。'}, status=400)
+        try:
+            if kind in ('click', 'scroll'):
+                x, y = float(data.get('x')), float(data.get('y'))
+                if not (0 <= x <= 1 and 0 <= y <= 1):
+                    raise ValueError
+            if kind == 'scroll':
+                dy = float(data.get('dy'))
+                if not -5 <= dy <= 5:
+                    raise ValueError
+            if kind == 'text':
+                text = data.get('text')
+                if not isinstance(text, str) or not 0 < len(text) <= INPUT_TEXT_MAX:
+                    raise ValueError
+            if kind == 'key' and data.get('key') not in INPUT_KEYS:
+                raise ValueError
+        except (TypeError, ValueError):
+            return web.json_response({'error':'操作內容無效。'}, status=400)
+        if time.monotonic() - self.last_input.get(ident, 0) < INPUT_GAP_SECONDS:
+            return web.json_response({'error':'太快了，請稍候。'}, status=429)
+        self.last_input[ident] = time.monotonic()
+        url = await self.account_url(ident)
+        try:
+            async with Tab(self.session, CHROME_PORTS[ident], url) as tab:
+                if kind == 'click':
+                    await tab.click(x, y)
+                elif kind == 'scroll':
+                    await tab.scroll(x, y, dy)
+                elif kind == 'text':
+                    await tab.call('Input.insertText', {'text':text})
+                else:
+                    await tab.key(data['key'])
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as e:
+            return web.json_response({'error':f'{ident} 操作失敗：{str(e)[:120] or "逾時"}'}, status=502)
+        self.audit(ident, kind, data)
+        return web.json_response({'ok':True})
+
+    def audit(self, ident, kind, data):
+        """Append-only record of remote input: time, account and kind. Typed text itself is never stored."""
+        entry = {'at':int(time.time() * 1000), 'id':ident, 'kind':kind}
+        if kind in ('click', 'scroll'):
+            entry.update(x=round(float(data['x']), 3), y=round(float(data['y']), 3))
+        if kind == 'text':
+            entry['length'] = len(data['text'])
+        if kind == 'key':
+            entry['key'] = data['key']
+        try:
+            with (self.runtime / 'remote-input.jsonl').open('a', encoding='utf-8') as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + '\n')
+        except OSError:
+            pass
+
     async def tap(self, request):
         """The person's own tap on the screenshot, relayed as one click — only on a Cloudflare check page."""
         data = await request.json()
@@ -261,6 +326,7 @@ class RemotePanel:
         app.router.add_get('/api/screen/{ident}', self.screen)
         app.router.add_get('/api/live/{ident}', self.live)
         app.router.add_post('/api/tap', self.tap)
+        app.router.add_post('/api/input', self.input)
         return app
 
 
@@ -365,6 +431,26 @@ class Tab:
                     await sent
                 except (aiohttp.ClientError, ConnectionResetError):
                     pass
+
+    async def viewport(self):
+        view = (await self.call('Page.getLayoutMetrics'))['cssVisualViewport']
+        return view['clientWidth'], view['clientHeight']
+
+    async def scroll(self, x, y, dy):
+        """One mouse-wheel scroll at (x, y); dy is a fraction of the visible height (positive = down)."""
+        w, h = await self.viewport()
+        delta = max(-SCROLL_MAX, min(SCROLL_MAX, round(dy * h)))
+        await self.call('Input.dispatchMouseEvent', {'type':'mouseWheel', 'x':round(x * w, 1), 'y':round(y * h, 1),
+                                                     'deltaX':0, 'deltaY':delta})
+        return delta
+
+    async def key(self, name):
+        code = INPUT_KEYS[name]
+        for kind in ('rawKeyDown', 'keyUp'):
+            await self.call('Input.dispatchKeyEvent', {'type':kind, 'key':name, 'code':name,
+                                                       'windowsVirtualKeyCode':code, 'nativeVirtualKeyCode':code})
+        if name == 'Enter':   # rawKeyDown does not produce the character; Enter also needs its char event
+            await self.call('Input.dispatchKeyEvent', {'type':'char', 'text':'\r', 'key':'Enter'})
 
     async def click(self, x, y):
         """x, y are 0–1 fractions of the screenshot, which covers exactly the visible viewport."""
