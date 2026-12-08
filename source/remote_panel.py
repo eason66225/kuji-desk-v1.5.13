@@ -1,0 +1,224 @@
+"""Tailscale phone panel (T-030 experiment).
+
+A small separate process on 127.0.0.1:18767. `tailscale serve` publishes it to your own tailnet over
+HTTPS; nothing is opened to the internet. It never touches the running background service directly:
+it calls the same local API as the main window and the Discord bot, with the same small set of actions,
+and it can show a read-only screenshot of each account's Chrome page (never clicks anything).
+
+Only requests that Tailscale marks with an allowed `Tailscale-User-Login` are served (default: the
+Tailscale account this computer is logged in with). Payment, verification and the turn page stay with you.
+"""
+import argparse
+import asyncio
+import base64
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import time
+from urllib.parse import urlparse
+
+import aiohttp
+from aiohttp import web
+
+PORT = 18767
+SERVICE = 'http://127.0.0.1:18766/api/'
+# Same set as the Discord remote (manager.DISCORD_ACTIONS); anything else is refused here.
+ACTIONS = {'inspect':'重新查看', 'start':'開始監看', 'stop':'停止', 'requeue':'離箱',
+           'api_inventory':'查詢配率', 'reload':'重整頁面'}
+CHROME_PORTS = {'A':19231, 'B':19232, 'C':19233}
+SITE = 'on-line.1kuji.com'
+BOX_PAGE = '/Form/Product/SelectBoxDetail.aspx'
+CONFIRM_SECONDS = 60
+STATIC = Path(__file__).resolve().with_name('remote')
+FILES = {'/':('index.html', 'text/html'), '/app.js':('app.js', 'text/javascript'),
+         '/style.css':('style.css', 'text/css')}
+ACCOUNT_FIELDS = ('id', 'label', 'phase', 'phaseLabel', 'note', 'queueAhead', 'queueNo', 'opened',
+                  'canInspect', 'canStart', 'canStop', 'canRequeue', 'canRefresh')
+
+
+def tailscale_exe():
+    found = shutil.which('tailscale')
+    if found:
+        return found
+    default = Path(os.environ.get('ProgramFiles', r'C:\Program Files')) / 'Tailscale' / 'tailscale.exe'
+    if default.is_file():
+        return str(default)
+    raise ValueError('找不到 tailscale.exe，請先安裝 Tailscale。')
+
+
+def tailscale_owner(run=subprocess.run):
+    """Login name of the Tailscale account this computer uses (e.g. name@github)."""
+    flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+    raw = run([tailscale_exe(), 'status', '--json'], capture_output=True, check=True, creationflags=flags).stdout
+    status = json.loads(raw)
+    user = (status.get('User') or {}).get(str((status.get('Self') or {}).get('UserID')))
+    login = (user or {}).get('LoginName')
+    if not login:
+        raise ValueError('讀不到這台電腦的 Tailscale 帳號，請先登入 Tailscale。')
+    return login
+
+
+def public_account(account):
+    """Only what the phone needs; no full URLs, config, events or tokens."""
+    out = {k:account.get(k) for k in ACCOUNT_FIELDS}
+    target = account.get('target') or {}
+    out['box'] = f'BOX-{int(target["seq"]):05d}' if target.get('seq') is not None else None
+    inventory = account.get('inventory') or {}
+    out['remaining'] = inventory.get('remaining')
+    out['prizes'] = [{'label':p.get('label'), 'remaining':p.get('remaining'), 'total':p.get('total')}
+                     for p in inventory.get('prizes') or [] if isinstance(p, dict)]
+    url = urlparse(str(account.get('url') or ''))
+    out['canReload'] = bool(account.get('canReload')) and url.netloc == SITE and url.path == BOX_PAGE
+    return out
+
+
+class RemotePanel:
+    def __init__(self, runtime, allowed, session=None):
+        self.runtime = Path(runtime)
+        self.allowed = set(allowed)
+        self.session = session
+        self.confirms = {}   # account id -> (nonce, expires at)
+
+    async def service(self, path, data=None):
+        auth = json.loads((self.runtime / 'panel-session.json').read_text(encoding='utf-8'))
+        method = 'GET' if data is None else 'POST'
+        try:
+            async with self.session.request(method, SERVICE + path, json=data, allow_redirects=False,
+                    headers={'Authorization':'Bearer ' + auth['token']}, timeout=aiohttp.ClientTimeout(total=45)) as r:
+                body = await r.json(content_type=None)
+                return r.status, body if isinstance(body, dict) else {}
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            return None, {'error':'背景服務未回應，結果未確認；請到電腦查看，勿重複操作。'}
+
+    @web.middleware
+    async def guard(self, request, handler):
+        login = request.headers.get('Tailscale-User-Login', '')
+        if login not in self.allowed:
+            raise web.HTTPForbidden(text='只接受本人的 Tailscale 裝置。')
+        if request.method != 'GET' and request.headers.get('X-Kuji-Remote') != '1':
+            raise web.HTTPForbidden(text='請從手機面板操作。')
+        response = await handler(request)
+        response.headers.update({'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
+            'Referrer-Policy':'no-referrer', 'Content-Security-Policy':"default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'"})
+        return response
+
+    async def static(self, request):
+        name, kind = FILES[request.path]
+        return web.Response(body=(STATIC / name).read_bytes(), content_type=kind, charset='utf-8')
+
+    async def state(self, request):
+        status, body = await self.service('state')
+        if status != 200:
+            return web.json_response({'error':body.get('error') or '讀不到背景服務狀態。'}, status=502)
+        accounts = body.get('accounts') or []
+        if isinstance(accounts, dict):
+            accounts = list(accounts.values())
+        return web.json_response({'version':body.get('version'), 'readAt':int(time.time() * 1000),
+                                  'accounts':[public_account(a) for a in accounts[:3]]})
+
+    async def action(self, request):
+        data = await request.json()
+        ident, command = data.get('id'), data.get('action')
+        if ident not in CHROME_PORTS or command not in ACTIONS:
+            return web.json_response({'error':'手機面板不支援此操作。'}, status=400)
+        payload = {'id':ident, 'action':command}
+        if command == 'requeue':
+            nonce, expires = self.confirms.get(ident, (None, 0))
+            if not data.get('confirm'):
+                nonce = secrets.token_urlsafe(12)
+                self.confirms[ident] = (nonce, time.monotonic() + CONFIRM_SECONDS)
+                return web.json_response({'confirm':nonce, 'message':f'{ident} 離箱會放棄目前隊伍，{CONFIRM_SECONDS} 秒內再按一次確定。'})
+            if data.get('confirm') != nonce or time.monotonic() > expires:
+                self.confirms.pop(ident, None)
+                return web.json_response({'error':'確認已過期，請重新按離箱。'}, status=400)
+            self.confirms.pop(ident, None)   # one use only
+            payload['confirmed'] = True
+        status, body = await self.service('action', payload)
+        if status != 200:
+            return web.json_response({'error':body.get('error') or '操作失敗。'}, status=status or 502)
+        reply = {'ok':True, 'message':f'{ident} {ACTIONS[command]}：已送出。'}
+        if body.get('account'):
+            reply['account'] = public_account(body['account'])
+        return web.json_response(reply)
+
+    async def screen(self, request):
+        ident = request.match_info['ident']
+        if ident not in CHROME_PORTS:
+            raise web.HTTPNotFound()
+        status, body = await self.service('state')
+        accounts = (body.get('accounts') or []) if status == 200 else []
+        if isinstance(accounts, dict):
+            accounts = list(accounts.values())
+        url = next((a.get('url') for a in accounts if a.get('id') == ident), None)
+        try:
+            image = await asyncio.wait_for(capture(self.session, CHROME_PORTS[ident], url), timeout=12)
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as e:
+            return web.json_response({'error':f'{ident} 畫面讀取失敗：{str(e)[:120] or "逾時"}（Chrome 縮小時可能無法擷取）'}, status=502)
+        return web.Response(body=image, content_type='image/jpeg')
+
+    def app(self):
+        app = web.Application(middlewares=[self.guard], client_max_size=64 * 1024)
+        for path in FILES:
+            app.router.add_get(path, self.static)
+        app.router.add_get('/api/state', self.state)
+        app.router.add_post('/api/action', self.action)
+        app.router.add_get('/api/screen/{ident}', self.screen)
+        return app
+
+
+def pick_target(targets, url):
+    """The account's own website tab: exact URL first, else the first page on the site."""
+    pages = [t for t in targets if t.get('type') == 'page' and urlparse(t.get('url', '')).netloc == SITE]
+    exact = [t for t in pages if url and t.get('url') == url]
+    chosen = (exact or pages or [None])[0]
+    if not chosen or not chosen.get('webSocketDebuggerUrl'):
+        raise ValueError('找不到此帳號的一番賞分頁')
+    if urlparse(chosen['webSocketDebuggerUrl']).hostname not in {'127.0.0.1', 'localhost'}:
+        raise ValueError('除錯端點不在本機')
+    return chosen
+
+
+async def capture(session, port, url):
+    """Read-only Page.captureScreenshot on the account's tab over local CDP. No clicks, no navigation."""
+    async with session.get(f'http://127.0.0.1:{port}/json/list', timeout=aiohttp.ClientTimeout(total=5)) as r:
+        targets = await r.json(content_type=None)
+    target = pick_target(targets, url)
+    async with session.ws_connect(target['webSocketDebuggerUrl'], max_msg_size=32 * 1024 * 1024) as ws:
+        await ws.send_json({'id':1, 'method':'Page.captureScreenshot',
+                            'params':{'format':'jpeg', 'quality':55, 'captureBeyondViewport':False}})
+        async for message in ws:
+            if message.type != aiohttp.WSMsgType.TEXT:
+                continue
+            data = json.loads(message.data)
+            if data.get('id') == 1:
+                if 'error' in data:
+                    raise ValueError(data['error'].get('message', 'CDP error'))
+                return base64.b64decode(data['result']['data'])
+    raise ValueError('Chrome 沒有回傳畫面')
+
+
+async def serve(runtime, allowed):
+    async with aiohttp.ClientSession() as session:
+        panel = RemotePanel(runtime, allowed, session)
+        runner = web.AppRunner(panel.app())
+        await runner.setup()
+        await web.TCPSite(runner, '127.0.0.1', PORT).start()
+        print(f'手機面板：http://127.0.0.1:{PORT}/（請用 tailscale serve 發布到自己的 tailnet）；允許：{", ".join(sorted(allowed))}', flush=True)
+        await asyncio.Event().wait()
+
+
+def main(runtime=None):
+    parser = argparse.ArgumentParser(description='Kuji Desk Tailscale 手機面板（實驗）')
+    parser.add_argument('--runtime', default=runtime or os.environ.get('KUJI_RUNTIME')
+                        or str(Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'KujiDesk'))
+    parser.add_argument('--allow', action='append', help='允許的 Tailscale 登入名稱；預設為這台電腦登入的帳號')
+    args, _ = parser.parse_known_args()
+    allowed = args.allow or [tailscale_owner()]
+    asyncio.run(serve(Path(args.runtime), allowed))
+
+
+if __name__ == '__main__':
+    main()

@@ -16,6 +16,7 @@ WORK.mkdir(parents=True,exist_ok=True)
 command=[sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--windowed',
          '--name','KujiDesk','--icon',str(HERE/'logo.ico'),'--add-data',str(HERE/'logo.png')+os.pathsep+'.','--distpath',str(DIST),'--workpath',str(WORK),
          '--specpath',str(HERE),'--add-data',str(HERE/'web')+os.pathsep+'web',
+         '--add-data',str(HERE/'remote')+os.pathsep+'remote','--hidden-import','remote_panel',
          '--collect-all','playwright', '--copy-metadata','playwright',str(HERE/'desktop.py')]
 subprocess.run(command,check=True,cwd=HERE)
 # Machine-specific pointer is deliberately separate from the executable.

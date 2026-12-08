@@ -1757,3 +1757,22 @@
 - 需要對方做什麼：
   - 人類：在 GitHub 確認 Release 頁面。
 - 狀態：完成
+
+### H-105 ｜ 2026-12-08 10:30 ｜ 寄件：製作A → 收件：人類
+- 類型：實驗支線
+- 任務：T-030（Tailscale 手機面板，試做）
+- 內容：
+  - 依本人「可以用一個支線做看看 tailscale，我再決定要使用哪個」：從 main（8551e09）開出分支 feature/T-030-tailscale。
+  - 現況核對：這台電腦（suto）已安裝 Tailscale 1.106.4 並登入，本人的 iPhone 也在同一個 tailnet。
+  - 新增 remote_panel.py：獨立程序，只聽 127.0.0.1:18767，用 tailscale serve 發布到本人的 tailnet。
+    - 只接受與本機同一個 Tailscale 帳號的請求（依 Tailscale-User-Login 判斷）。
+    - 操作與 Discord 遙控相同：查看、開始、停止、離箱（60 秒內按第二次確認，確認碼只能用一次）、配率、重整。
+    - POST 必須帶 X-Kuji-Remote 標頭；回傳給手機的狀態會精簡，不含網址、設定、事件或 token。
+    - 新功能「看畫面」：透過本機 CDP 對帳號分頁做唯讀截圖（Page.captureScreenshot），不點擊、不換頁。
+  - 新增 remote/（手機版頁面）；desktop.py 新增 --remote-panel；build_exe.py 打包 remote/。**背景服務與主視窗都沒有修改**。
+  - 新增 test_remote_panel.py（11 項）與 TAILSCALE_PANEL.md（架構、安全界線、設定步驟、與 Discord 比較）。
+  - 驗證：py_compile 與匯入檢查通過。**測試尚未執行、面板尚未啟動、tailscale serve 尚未設定**，三項都要先取得本人同意。SOURCE-SHA256.json 已重算。
+- 改動檔案：新增 source/remote_panel.py、source/remote/index.html、source/remote/app.js、source/remote/style.css、source/test_remote_panel.py、source/TAILSCALE_PANEL.md；修改 source/desktop.py、source/build_exe.py、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行測試，並實際試用：啟動面板，再執行 tailscale serve --bg 18767，用 iPhone 開啟。決定採用 Tailscale 面板、Discord，或兩者並用。
+- 狀態：待審
