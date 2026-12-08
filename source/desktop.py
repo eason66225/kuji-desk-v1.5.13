@@ -60,6 +60,11 @@ def run():
     elif '--server' in sys.argv:
         sys.argv.remove('--server')
         manager.main()
+    elif '--remote-panel' in sys.argv:
+        # T-030 experiment: Tailscale phone panel; calls the running service like the Discord remote.
+        sys.argv.remove('--remote-panel')
+        import remote_panel
+        remote_panel.main(str(runtime))
     else:
         from native_ui import NativeUI
         NativeUI(runtime).run()

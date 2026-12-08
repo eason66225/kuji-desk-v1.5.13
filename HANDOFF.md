@@ -1758,6 +1758,88 @@
   - 人類：在 GitHub 確認 Release 頁面。
 - 狀態：完成
 
+### H-105 ｜ 2026-12-08 10:30 ｜ 寄件：製作A → 收件：人類
+- 類型：實驗支線
+- 任務：T-030（Tailscale 手機面板，試做）
+- 內容：
+  - 依本人「可以用一個支線做看看 tailscale，我再決定要使用哪個」：從 main（8551e09）開出分支 feature/T-030-tailscale。
+  - 現況核對：這台電腦（suto）已安裝 Tailscale 1.106.4 並登入，本人的 iPhone 也在同一個 tailnet。
+  - 新增 remote_panel.py：獨立程序，只聽 127.0.0.1:18767，用 tailscale serve 發布到本人的 tailnet。
+    - 只接受與本機同一個 Tailscale 帳號的請求（依 Tailscale-User-Login 判斷）。
+    - 操作與 Discord 遙控相同：查看、開始、停止、離箱（60 秒內按第二次確認，確認碼只能用一次）、配率、重整。
+    - POST 必須帶 X-Kuji-Remote 標頭；回傳給手機的狀態會精簡，不含網址、設定、事件或 token。
+    - 新功能「看畫面」：透過本機 CDP 對帳號分頁做唯讀截圖（Page.captureScreenshot），不點擊、不換頁。
+  - 新增 remote/（手機版頁面）；desktop.py 新增 --remote-panel；build_exe.py 打包 remote/。**背景服務與主視窗都沒有修改**。
+  - 新增 test_remote_panel.py（11 項）與 TAILSCALE_PANEL.md（架構、安全界線、設定步驟、與 Discord 比較）。
+  - 驗證：py_compile 與匯入檢查通過。**測試尚未執行、面板尚未啟動、tailscale serve 尚未設定**，三項都要先取得本人同意。SOURCE-SHA256.json 已重算。
+- 改動檔案：新增 source/remote_panel.py、source/remote/index.html、source/remote/app.js、source/remote/style.css、source/test_remote_panel.py、source/TAILSCALE_PANEL.md；修改 source/desktop.py、source/build_exe.py、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行測試，並實際試用：啟動面板，再執行 tailscale serve --bg 18767，用 iPhone 開啟。決定採用 Tailscale 面板、Discord，或兩者並用。
+- 狀態：待審
+
+### H-106 ｜ 2026-12-08 11:20 ｜ 寄件：製作A → 收件：人類
+- 類型：實驗支線
+- 任務：T-030（Tailscale 手機面板：點 Cloudflare 驗證）
+- 內容：
+  - 依本人「我想要有一個畫面可以讓我按 cloudflare 的驗證」：手機面板的截圖在 Cloudflare 驗證頁可以直接點。
+  - remote_panel.py：原本的 capture() 改成 Tab（短暫的本機 CDP 連線）。新增 POST /api/tap {id, x, y}，x、y 是截圖上的 0～1 比例。
+  - 安全界線：
+    - 只轉送本人在手機上的點擊，程式不自動點、不辨識或解驗證題目。
+    - 點擊前重新讀取分頁文字（requires_cloudflare_verification），不是驗證頁就回 409、不點。
+    - 每帳號 1.5 秒一次（429）。仍要同一個 Tailscale 帳號，並帶 X-Kuji-Remote 標頭。
+  - 截圖回應加上 X-Kuji-Challenge 標頭。手機頁在驗證頁顯示藍框與提示，每 4 秒自動更新截圖，點擊後約 1.5 秒重新截圖。
+  - 測試新增 5 項（只點驗證頁、輸入檢查與標頭、頻率限制、座標換算、讀頁文字），共 16 項。TAILSCALE_PANEL.md 已補說明與風險。
+  - 驗證：py_compile 與 JS 語法檢查通過。**測試尚未執行；Turnstile 是否接受 CDP 點擊尚未實測**，可能被判定不是真人操作。
+- 改動檔案：source/remote_panel.py、source/remote/app.js、source/remote/index.html、source/remote/style.css、source/test_remote_panel.py、source/TAILSCALE_PANEL.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行測試；啟動面板並設定 tailscale serve，下次遇到驗證時用 iPhone 實際點點看。
+- 狀態：待審
+
+### H-107 ｜ 2026-12-08 11:35 ｜ 寄件：製作A → 收件：人類
+- 類型：測試結果
+- 任務：T-030
+- 內容：
+  - 依本人「跑測試」執行 test_remote_panel.py（venv Python 3.13）：第一次 15/16 通過。失敗的是測試本身的資料問題：假服務只有帳號 A，測試卻點 B，所以取不到網址；功能程式沒有錯。
+  - 修正：改點 A，點之前先清掉頻率限制。重跑 **16/16 通過**。
+  - 未執行全套測試。Turnstile 是否接受 CDP 點擊，仍需實機驗證。
+- 改動檔案：source/test_remote_panel.py、SOURCE-SHA256.json、HANDOFF.md
+- 狀態：待審
+
+### H-108 ｜ 2026-12-08 11:50 ｜ 寄件：製作A → 收件：人類
+- 類型：試用設定
+- 任務：T-030
+- 內容：
+  - 依本人「啟動試用」：從 source/ 用 venv 啟動 remote_panel.py（--runtime %LOCALAPPDATA%\KujiDesk-T019），聽 127.0.0.1:18767，只允許這台電腦登入的 Tailscale 帳號。
+  - 本人在 Tailscale 後台開啟 Serve 後，執行 tailscale serve --bg 18767，發布為 https://suto.tail5cafde.ts.net/（只限 tailnet）。這是持久設定，用 tailscale serve --https=443 off 關閉。
+  - 從本機經 tailnet 網址檢查：頁面 200（HTTPS 與身分檢查正常）；/api/state 回 502，因為背景服務 18766 當時沒有在執行。未替本人啟動 Kuji Desk。
+  - 面板是 Claude 工作階段的背景程序，這個工作階段結束後可能會停止；要長期使用，需另外接到助手開關的生命週期。
+  - 尚未驗證：iPhone 實際開啟，以及 Turnstile 是否接受點擊。
+- 改動檔案：HANDOFF.md
+- 狀態：待審
+
+### H-109 ｜ 2026-12-08 19:05 ｜ 寄件：製作A → 收件：人類
+- 類型：實機驗證
+- 任務：T-030
+- 內容：
+  - 本人在 Kuji Desk 主視窗重新啟動背景服務（之前約 11:20 停止，這段期間沒有監看）。之後透過 tailnet 網址，狀態與 A、B、C 截圖都正常。
+  - 帳號 A 的分頁停在 Cloudflare 驗證頁（X-Kuji-Challenge: 1）。本人在 iPhone 上點截圖的驗證框，**本人回報已通過**。這是第一次實測確認 Turnstile 接受經 CDP 轉送的點擊。
+  - 另外發現（與 T-030 無關，未處理）：desktop.log 有 discord-status.json 寫入時「存取被拒」(WinError 5)，以及 DiscordBot.summon/perform coroutine never awaited 的警告。
+- 改動檔案：HANDOFF.md
+- 需要對方做什麼：
+  - 人類：決定是否採用 Tailscale 面板（合併到 main，並接上自動啟動），或繼續只用 Discord。
+- 狀態：待審
+
+### H-110 ｜ 2026-12-08 19:15 ｜ 寄件：製作A → 收件：人類
+- 類型：介面調整
+- 任務：T-030
+- 內容：
+  - 依本人「看畫面的按鈕可以改成開關畫面」：截圖顯示時，按鈕變成「關畫面」，再按一次就收起截圖，並停止這個帳號的自動更新。
+  - 背景自動更新（驗證頁每 4 秒、點擊後 1.5 秒）改成靜默，也不會重新打開已經關掉的畫面。
+  - 面板每次都從磁碟讀頁面檔，所以執行中的面板不用重啟，手機重新整理就會生效。
+  - 驗證：JS 語法檢查通過，已確認 tailnet 網址提供的是新版 app.js。手機上的實際操作尚未確認。
+- 改動檔案：source/remote/app.js、SOURCE-SHA256.json、HANDOFF.md
+- 狀態：待審
+
 ### H-111 ｜ 2026-12-08 19:40 ｜ 寄件：製作A → 收件：人類
 - 類型：錯誤修正
 - 任務：T-031（通知程式因狀態檔被鎖而整個結束）
@@ -1773,6 +1855,32 @@
 - 需要對方做什麼：
   - 人類：同意後執行測試。
 - 狀態：待審
+
+### H-112 ｜ 2026-12-08 19:55 ｜ 寄件：製作A → 收件：人類
+- 類型：功能（實驗支線）
+- 任務：T-030（手機面板 PWA 化）
+- 內容：
+  - 依本人「可以往 Progressive Web App 方向優化嗎」：
+    - 新增 manifest.webmanifest：全螢幕（standalone）、深色主題、zh-Hant。
+    - 從 logo.png 產生圖示：180（apple-touch-icon）、192、512、maskable 512，放在深色底上，避免 iOS 把透明角補成黑色。
+    - 新增 sw.js：只快取頁面外殼，網路優先，離線時才用快取。/api/* 一律走網路，不快取、不重送。
+    - index.html 加上 iOS PWA meta；style.css 支援瀏海與 Home 列安全區。app.js 註冊 service worker，離線時顯示紅字「離線」，網路恢復就自動更新。
+    - remote_panel.py 加入以上檔案的路由；圖片回應不帶 charset。仍然只允許本人的 Tailscale 帳號。
+  - 測試新增 1 項（PWA 檔案只給本人、型別正確、manifest 圖示都有路由、快取清單不含 API）。只做了 py_compile 與 JS/JSON 語法檢查，**測試尚未執行**。
+  - 推播通知（iOS 16.4+ 的 Web Push）沒有做：需要 VAPID 金鑰與新的相依套件，通知暫時照舊走 Discord。
+- 改動檔案：source/remote_panel.py、source/remote/（新增 manifest.webmanifest、sw.js、4 個 icon，修改 index.html、app.js、style.css）、source/test_remote_panel.py、source/TAILSCALE_PANEL.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後重啟手機面板（不影響背景服務與監看），再用 Safari「加入主畫面」試用；同意後執行測試。
+- 狀態：待審
+
+### H-113 ｜ 2026-12-08 20:05 ｜ 寄件：製作A → 收件：人類
+- 類型：測試結果與重啟
+- 任務：T-030
+- 內容：
+  - 依本人「重啟並測試」：test_remote_panel.py **17/17 通過**。
+  - 只停掉舊的手機面板程序（確認過命令列是 remote_panel.py），再啟動新版。背景服務與監看都沒有動。
+  - 經 tailnet 網址檢查：/、manifest.webmanifest、sw.js、icon-180、icon-512、/api/state 都是 200，型別正確。
+  - 尚未驗證：iPhone「加入主畫面」後的全螢幕顯示與離線畫面。
 
 ### H-114 ｜ 2026-12-08 20:05 ｜ 寄件：製作A → 收件：人類
 - 類型：測試結果
