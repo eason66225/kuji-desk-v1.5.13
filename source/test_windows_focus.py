@@ -20,6 +20,8 @@ class WindowsFocusTests(unittest.TestCase):
             return True
         api.EnumWindows.side_effect = enum
         api.GetForegroundWindow.return_value = foreground
+        api.GetWindow.return_value = None      # not owned by another window
+        api.GetWindowLongW.return_value = 0    # not a tool window
         return api
 
     def process(self, profile=None):
@@ -44,6 +46,22 @@ class WindowsFocusTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 find_account_window(Path('test-runtime'), 'A')
         api.SetForegroundWindow.assert_not_called()
+
+    def test_chrome_popups_are_not_counted_as_windows(self):
+        # 1.5.70: 101 is the main window; 202 is a popup owned by it, 303 a tool-window bubble.
+        api = self.api(windows=(101, 202, 303))
+        api.GetWindow.side_effect = lambda hwnd, kind: 101 if hwnd == 202 else None
+        api.GetWindowLongW.side_effect = lambda hwnd, index: 0x80 if hwnd == 303 else 0
+        with patch('windows_focus.user32', return_value=api), patch('windows_focus.subprocess.run', return_value=self.process()):
+            self.assertEqual(find_account_window(Path('test-runtime'), 'A'), {'hwnd':101, 'pid':42})
+
+    def test_no_window_and_two_windows_have_different_messages(self):
+        for windows, text in (((), '找不到'), ((101, 202), '2 個視窗')):
+            api = self.api(windows=windows)
+            with patch('windows_focus.user32', return_value=api), patch('windows_focus.subprocess.run', return_value=self.process()):
+                with self.assertRaises(ValueError) as caught:
+                    find_account_window(Path('test-runtime'), 'A')
+            self.assertIn(text, str(caught.exception))
 
     def test_activation_restores_only_minimized_and_checks_foreground(self):
         for minimized in (True, False):

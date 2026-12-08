@@ -6,6 +6,11 @@ from pathlib import Path
 import subprocess
 
 
+GW_OWNER = 4
+GWL_EXSTYLE = -20
+WS_EX_TOOLWINDOW = 0x80
+
+
 def user32():
     api = ctypes.WinDLL('user32', use_last_error=True)
     api.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
@@ -72,6 +77,10 @@ def find_account_window(runtime, ident):
     def collect(hwnd, _):
         owner = wintypes.DWORD()
         api.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        # 1.5.70: Chrome's own popups (address-bar dropdown, permission and download bubbles) are separate
+        # Chrome_WidgetWin_1 windows. They are owned by the main window or are tool windows; skip them.
+        if api.GetWindow(hwnd, GW_OWNER) or api.GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW:
+            return True
         if owner.value == pid and api.IsWindowVisible(hwnd) and api.GetWindowTextLengthW(hwnd):
             name = ctypes.create_unicode_buffer(256)
             api.GetClassNameW(hwnd, name, len(name))
@@ -80,8 +89,10 @@ def find_account_window(runtime, ident):
         return True
     callback = callback_type(collect)
     api.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
-    if not api.EnumWindows(callback, 0) or len(windows) != 1:
-        raise ValueError('未找到此帳號唯一的 Chrome 主視窗，請確認是否開了多個視窗。')
+    if not api.EnumWindows(callback, 0) or not windows:
+        raise ValueError('找不到此帳號的 Chrome 主視窗，可能剛好在開啟或關閉中；請稍後再按一次。')
+    if len(windows) != 1:
+        raise ValueError(f'此帳號的 Chrome 開了 {len(windows)} 個視窗，請關掉多的視窗後再按切回視窗。')
     return {'hwnd':windows[0], 'pid':pid}
 
 

@@ -2175,3 +2175,22 @@
   - 未實測：iPhone 上的「重新整理」按鈕。
 - 改動檔案：HANDOFF.md
 - 狀態：完成（待本人實測）
+
+### H-130 ｜ 2026-12-08 ｜ 寄件：製作A → 收件：人類
+- 類型：修正
+- 任務：T-039（切回視窗誤判多個視窗）
+- 內容：
+  - 本人回報 B 按「切回視窗」出現「未找到此帳號唯一的 Chrome 主視窗，請確認是否開了多個視窗」。
+  - 調查（只讀）：
+    - 事後 A、B、C 各自只有 1 個可見的 Chrome_WidgetWin_1 視窗（B 是最小化），find_account_window 三個都通過。
+    - 判斷是按下當時 Chrome 有暫時的附屬視窗（網址列下拉、權限／下載提示等，類別同為 Chrome_WidgetWin_1），被算成第二個視窗。
+  - 依本人「修正」：
+    - windows_focus.find_account_window 跳過「有擁有者（GW_OWNER）」或「WS_EX_TOOLWINDOW」的視窗，只算主視窗。程序與設定檔、偵錯埠的核對不變。
+    - 錯誤訊息分成「找不到主視窗，請稍後再按」與「開了 N 個視窗，請關掉多的」。
+    - 在本機實際 Chrome 上執行新的判斷（只讀，不切換視窗），A、B、C 都正確找到主視窗。
+  - 版本 1.5.70，CHANGELOG、README 已更新，SOURCE-SHA256.json 已重算。
+  - 測試：既有假 API 補上 GetWindow／GetWindowLongW 預設值，新增 2 項（略過附屬視窗、兩種錯誤訊息）。**測試尚未執行**。
+- 改動檔案：source/windows_focus.py、source/test_windows_focus.py、source/manager.py、source/native_ui.py、source/ui_client.py、README.md、CHANGELOG.md、SOURCE-SHA256.json、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：同意後執行全套測試，再決定是否打包換版到 1.5.70。
+- 狀態：待審
