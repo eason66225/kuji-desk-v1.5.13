@@ -15,7 +15,7 @@
 | 目標 | Windows 桌面總控，管理最多三個本人已登入的 Chrome 設定檔，監看新滿箱並接續網站排隊 |
 | 型態 | **本機 Windows 桌面應用，非網頁應用、無雲端後端** |
 | 技術棧 | Python 3.13 / Tkinter / Playwright 1.65.2（CDP 接管既有 Chrome）/ aiohttp 3.14.5 / BeautifulSoup 4.15.0 |
-| 版本 | 來源 **1.5.63**（manager.VERSION＝ui_client.VERSION＝native_ui.UI_VERSION，三處一起改）；GitHub 公開 Release **1.5.63** |
+| 版本 | 來源 **1.5.71**（manager.VERSION＝ui_client.VERSION＝native_ui.UI_VERSION，三處一起改）；GitHub 公開 Release **1.5.63** |
 | 入口 | `source/desktop.py` |
 | 部署 | 本機執行 + GitHub Release 發布 EXE。**不使用任何雲端服務**（人類 2026-11-25 決定不採用 Vercel / Firebase） |
 | 專案負責人（人類） | eason66225 — 擁有最終決定權 |
@@ -118,13 +118,21 @@
 
 | Agent | 工作分支 | 合併方式 |
 |---|---|---|
-| 製作A | `dev` | A 自行合併到 `main` |
+| 製作A | `feature/<任務ID>`（或 `fix/<任務ID>`） | A 自行合併到 `main` |
 | 設計B | `design/<任務ID>`；受指派開發時 `feature/<任務ID>` | 開 PR → A 審查合併 |
 | 寫手C | `content/<任務ID>` | 開 PR → A 審查合併 |
 
 - Commit 訊息格式：`[A|B|C][任務ID] 動作摘要`，例：`[B][T-002] 新增帳號卡片元件規格`
 - 若某個 AI 無法直接操作 GitHub，由人類代為 commit，但訊息仍標註來源代號。
-- **不提交**：Runtime、Cookie、Webhook、Chrome 設定檔、憑證、panel token、個人執行紀錄、`.venv`、打包產物。`.gitignore` 已涵蓋，新增檔案前自行核對。
+- **不提交**：Runtime、Cookie、Webhook、Chrome 設定檔、憑證、panel token、個人執行紀錄、`.venv`、打包產物、`*.bak` 備份（舊版用 git 歷史查）。`.gitignore` 已涵蓋，新增檔案前自行核對。
+
+### 4.1 工作區、分支與打包資料夾（2026-12-09 起）
+
+- **唯一主倉庫**：`Desktop\kuji-desk\kuji-desk-v1.5.13`（checkout 在 `main`）。需要平行開發時用 `git worktree` 開在 `Desktop\kuji-desk\kuji-desk-<任務ID>`，任務合併後移除該 worktree。`Desktop\kuji-desk` 根目錄與 `Documents\ChatGPT\一番賞` 的舊資料夾**不是**來源，不在那裡改。
+- **未推送的提交就是只有一份**：每次換版後，把工作分支推到 GitHub 當備份（推送前先問人類，人類同意過的分支之後換版可直接推該分支）。刪除或清理任何含 `.git` 的資料夾之前，先確認 `git status` 乾淨、所有分支都已推送。
+- **分支收斂**：任務合併到 `main` 後，該分支列入 HANDOFF「可刪分支」，由人類同意後刪除本機與 GitHub 分支。同時開著的未合併分支以 2 條為上限。
+- **打包資料夾**：`Desktop\kuji-desk\build-<版本>` 只保留**目前執行中的版本與前一版**（換版失敗時可退回）。更舊的由製作A 在 HANDOFF 列出，人類同意後才刪除，一律先移到資源回收筒。
+- **發布節奏**：同一天內的小修正合併成一版再換版；每次換版的 HANDOFF 紀錄要列出「實機已確認」與「尚未實機確認」兩欄。上一版還有未實機確認的項目時，除非是修正錯誤，否則先不開新功能。
 
 ---
 
@@ -144,7 +152,10 @@
 1. **所有討論只發生在根目錄 `HANDOFF.md`**，聊天視窗中的結論若未寫入 HANDOFF，視為不存在。
 2. `source/HANDOFF.md` 是**歷史檔**，只讀不寫。
 3. **只能追加（append），不能刪除或改寫他人的紀錄。** 更正請新增一筆並引用原 ID。
-4. 每筆紀錄必須使用 `HANDOFF.md` 內的格式，且有唯一 ID。
+4. 每筆紀錄必須使用 `HANDOFF.md` 內的格式，且有唯一 ID（T-008，2026-12-09 定案）：
+   - 製作A 在主線（最後會合併到 `main` 的分支）照舊用 `H-<流水號>`，寫之前先看 HANDOFF 最新一筆再加一。
+   - 設計B、寫手C 在自己的分支用帶角色前綴的 `HB-<流水號>`、`HC-<流水號>`，各自獨立遞增。這樣 A 合併 PR 時不會撞號，也不必改號。
+   - `source/test_handoff_ids.py` 會檢查 ID 沒有重複、格式正確。撞號時以新增一筆更正紀錄處理，不改寫舊紀錄。
 5. 任務狀態只有五種：`待辦` → `進行中` → `待審` → `完成`，或 `阻塞`。
 6. 遇到不確定 → 標 `阻塞`，寫清楚問題，交給 A（或人類），**不要自行猜測擴大範圍**。
 
@@ -252,3 +263,4 @@
 | 2026-11-26 | 製作A | 人類確認 login_store 登入快照與 load_home 自動導向首頁已不再需要，連同 7 項對應測試一併移除 |
 | 2026-11-26 | 製作A | 併入 Codex 在本機開發的 v1.5.35～37；人類指定 GitHub 為唯一來源 |
 | 2026-11-26 | 製作A | 人類核准設計B 可受指派開發任務，第 2、4 節同步放寬 |
+| 2026-12-09 | 製作A | 依人類「針對評分缺點優化」：版本列改為 1.5.71；製作A 分支改為 feature/fix；新增 4.1 工作區、分支、打包資料夾與發布節奏規則；T-008 紀錄 ID 規則定案（第 6 節） |

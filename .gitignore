@@ -18,3 +18,5 @@
 **/events-*.jsonl
 **/*.log
 **/*.spec
+**/*.bak
+**/*.bak[0-9]

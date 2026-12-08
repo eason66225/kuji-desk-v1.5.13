@@ -81,7 +81,7 @@ Account(CloudflareMixin, QueueMixin, InventoryMixin, RequeueMixin)
 ### 測試與保留檔
 
 - `test_*.py`：離線測試，共 171 項。`test_properties.py` 是屬性與窮舉測試，對應 INVARIANTS.md。
-- `web/`：舊網頁面板，本機 API 仍會提供，自我檢查也會檢查；`browser-box-scan/`：舊的擴充套件；`*.bak`：歷史備份。這三者都不是現行入口。
+- `web/`：舊網頁面板，本機 API 仍會提供，自我檢查也會檢查；`browser-box-scan/`：舊的擴充套件。這兩者都不是現行入口。舊的 `*.bak` 備份已在 1.5.71 後移出（要看舊版請用 git 歷史）。
 
 ## 帳號與瀏覽器
 

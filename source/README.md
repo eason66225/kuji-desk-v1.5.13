@@ -60,6 +60,6 @@ python -m venv .venv
 - `web/`：舊網頁面板。本機 API 仍會提供這些頁面，自我檢查也會檢查它們，所以不要刪。
 - `browser-box-scan/`：舊的獨立擴充套件。
 - `queue-flow-demo.html`：流程示意頁。
-- `*.bak`：歷史備份，保留供追溯。
+- 舊的 `*.bak` 備份已移出；要看舊版請用 git 歷史（`git log -- source/manager.py`）。
 - `start.cmd`：從來源只啟動背景服務（`manager.py`），需要時會自動建立 Runtime 的 venv。
 - `開啟桌面總控.bat`：用 Runtime 的 venv，從來源開主視窗。
