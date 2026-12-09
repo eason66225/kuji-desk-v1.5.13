@@ -2345,3 +2345,23 @@
 - 需要對方做什麼：
   - 人類：下次排隊時看執行紀錄是否每 30 秒出現「已查詢最新籤數」，且隊伍正常；決定是否推送；同意後可刪 build-1.5.71。
 - 狀態：待審
+
+### H-139 ｜ 2026-12-09 ｜ 寄件：製作A → 收件：人類
+- 類型：發布／整理
+- 任務：T-042、T-041
+- 內容：
+  - 依本人「推送」：main 與 feature/T-033-discord-and-panel 推上 GitHub。
+  - 依本人「刪掉 build-1.5.71」：已移到資源回收筒（依 4.1 只留 1.5.73、1.5.72）。
+  - 依本人「刪掉已合併的舊分支」：刪除本機 feature/T-021、feature/T-030-tailscale、feature/T-032-panel-autostart、fix/T-031-notifier-save；刪除 GitHub dev、design/T-002、design/T-009、feature/T-015、feature/T-019、feature/T-021。未合併的 design/T-026（本機與 GitHub）、GitHub feature/T-020 保留。
+  - 依本人「在 GitHub 發布新版」：
+    - AGENTS.md、README.md 的公開 Release 改為 1.5.73（9f46c2c，只改文件），推送 annotated tag v1.5.73。
+    - 本機沒有 gh，沿用 H-104 的方式：以 git credential fill 取得 git 已存的憑證，只在單次腳本內使用，沒有顯示、沒有存檔，腳本用完即刪。
+    - 透過 GitHub API 建立 Release「v1.5.73 定時重新查看版」並設為 latest；發布說明 build-1.5.73elease-notes-v1.5.73.md（彙整 1.5.64～1.5.73）。附件 KujiDesk-v1.5.73.zip，58,475,402 bytes。
+  - 核對：匿名下載附件，SHA-256 420d372bdb44139fad8a99e70d8bbb0794d65f6fc00be54a3a2e1f56a8210c34，與本機相符；releases/latest 指向 v1.5.73。zip 內 KujiDesk.exe 的 SHA-256 為 877e2c5c…ad041a66（同 H-138）。
+  - 注意：tag 指向的 9f46c2c 比打包用的來源多一個純文件 commit，程式碼完全相同。
+  - Release：https://github.com/eason66225/kuji-desk-v1.5.13/releases/tag/v1.5.73
+- 尚未實機確認：排隊中每 30 秒查籤數並重新查看（同 H-138）。
+- 改動檔案：AGENTS.md、README.md、HANDOFF.md
+- 需要對方做什麼：
+  - 人類：在 GitHub 確認 Release 頁面；資源回收筒內的舊 build（1.5.51～1.5.71）要不要清空由你決定。
+- 狀態：完成
