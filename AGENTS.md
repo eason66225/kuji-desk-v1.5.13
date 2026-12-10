@@ -132,6 +132,7 @@
 - **未推送的提交就是只有一份**：每次換版後，把工作分支推到 GitHub 當備份（推送前先問人類，人類同意過的分支之後換版可直接推該分支）。刪除或清理任何含 `.git` 的資料夾之前，先確認 `git status` 乾淨、所有分支都已推送。
 - **分支收斂**：任務合併到 `main` 後，該分支列入 HANDOFF「可刪分支」，由人類同意後刪除本機與 GitHub 分支。同時開著的未合併分支以 2 條為上限。
 - **打包資料夾**：`Desktop\kuji-desk\build-<版本>` 只保留**目前執行中的版本與前一版**（換版失敗時可退回）。更舊的由製作A 在 HANDOFF 列出，人類同意後才刪除，一律先移到資源回收筒。
+- **固定捷徑**（2026-12-10 起）：桌面只有一個「一番賞助手.lnk」，指向 `Desktop\kuji-desk\current\KujiDesk.exe`，參數 `--runtime "C:\Users\eason\AppData\Local\KujiDesk-T019"`。`current` 是資料夾連結（junction），指向目前版本的 `build-<版本>\KujiDesk-share-v<版本>`。換版**不再建立新捷徑**，順序：確認沒有帳號在排隊或操作中 → 關閉服務 → 依「沒有 `--server`／`--notifier` 參數」結束舊版主視窗（EXE 路徑都是 `current`，不能用資料夾分辨版本）→ 確認沒有 KujiDesk 程序 → `cmd /c rmdir current`（只刪連結，不刪目標）→ `mklink /J current <新版資料夾>` → 用固定捷徑啟動。退回前一版只要把 `current` 改指回去。`current` 指向的 build 資料夾不能刪。
 - **發布節奏**：同一天內的小修正合併成一版再換版；每次換版的 HANDOFF 紀錄要列出「實機已確認」與「尚未實機確認」兩欄。上一版還有未實機確認的項目時，除非是修正錯誤，否則先不開新功能。
 
 ---
